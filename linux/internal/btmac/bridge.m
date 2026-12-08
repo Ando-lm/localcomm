@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <IOBluetooth/IOBluetooth.h>
+#import <IOBluetooth/IOBluetoothUserLib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -117,8 +118,11 @@ int lcbt_start(const char *name, int *channelOut) {
             @"0004": seqEl(@[ seqEl(@[ uuidEl(0x0100) ]),
                               seqEl(@[ uuidEl(0x0003), uint8El(channel) ]) ]),
         };
-        IOBluetoothSDPServiceRecord *record = [IOBluetoothSDPServiceRecord publishedServiceRecordWithDictionary:dict];
-        if (!record) return -1;
+        IOBluetoothSDPServiceRecordRef ref = NULL;
+        IOReturn rc = IOBluetoothAddServiceDict((__bridge CFDictionaryRef)dict, &ref);
+        if (rc != kIOReturnSuccess || ref == NULL) return (int)rc;
+        IOBluetoothSDPServiceRecord *record = [IOBluetoothSDPServiceRecord withSDPServiceRecordRef:ref];
+        if (!record) return -99;
         BluetoothRFCOMMChannelID id = 0;
         if ([record getRFCOMMChannelID:&id] != kIOReturnSuccess) return -2;
         if (channelOut) *channelOut = id;
