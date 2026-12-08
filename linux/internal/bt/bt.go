@@ -111,6 +111,27 @@ func managedObjects(conn *dbus.Conn) (map[dbus.ObjectPath]map[string]map[string]
 	return objects, err
 }
 
+// setAdapterProperty writes a property on the first Bluetooth adapter.
+func setAdapterProperty(name string, value interface{}) error {
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	objects, err := managedObjects(conn)
+	if err != nil {
+		return err
+	}
+	for path, interfaces := range objects {
+		if _, ok := interfaces["org.bluez.Adapter1"]; !ok {
+			continue
+		}
+		return conn.Object(bluezService, path).Call("org.freedesktop.DBus.Properties.Set", 0,
+			"org.bluez.Adapter1", name, dbus.MakeVariant(value)).Err
+	}
+	return fmt.Errorf("nessun adattatore bluetooth")
+}
+
 // Server is a registered SPP profile.
 type Server struct {
 	conn   *dbus.Conn
@@ -144,6 +165,9 @@ func Start(ctx context.Context, onConn func(net.Conn), logger *log.Logger) (*Ser
 	if err := conn.Export(agent{}, agentPath, "org.bluez.Agent1"); err != nil {
 		conn.Close()
 		return nil, err
+	}
+	if err := setAdapterProperty("Pairable", true); err != nil {
+		s.log.Printf("bluetooth: pairable: %v", err)
 	}
 	agentManager := conn.Object(bluezService, bluezPath)
 	if err := agentManager.Call("org.bluez.AgentManager1.RegisterAgent", 0, agentPath, "NoInputNoOutput").Err; err != nil {

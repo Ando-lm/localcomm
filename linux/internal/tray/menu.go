@@ -113,7 +113,13 @@ func (m *menuObject) AboutToShowGroup(ids []int32) ([]int32, []int32, *dbus.Erro
 
 func (m *menuObject) buildLocked(parent int32) *dbusMenuItem {
 	if parent == 0 {
-		root := &dbusMenuItem{ID: 0, Props: map[string]dbus.Variant{}, Children: []dbus.Variant{}}
+		root := &dbusMenuItem{
+			ID: 0,
+			Props: map[string]dbus.Variant{
+				"children-display": dbus.MakeVariant("submenu"),
+			},
+			Children: []dbus.Variant{},
+		}
 		for _, it := range m.items {
 			child := buildItem(it)
 			root.Children = append(root.Children, dbus.MakeVariant(child))

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -51,7 +52,7 @@ func main() {
 	defer t.Close()
 
 	a := &app{tray: t, socket: *socket, log: logger, quit: make(chan struct{})}
-	t.OnActivate = a.showStatus
+	t.OnActivate = a.openPanel
 
 	if err := t.Export(); err != nil {
 		logger.Fatalf("export: %v", err)
@@ -260,6 +261,18 @@ func (a *app) showStatus() {
 		a.notify("Localcomm", "Sincronizzazione in pausa")
 	default:
 		a.notify("Localcomm", statusSummary(st))
+	}
+}
+
+func (a *app) openPanel() {
+	data, err := os.ReadFile(filepath.Join(config.RuntimeDir(), "panel.url"))
+	if err != nil {
+		a.showStatus()
+		return
+	}
+	url := strings.TrimSpace(string(data))
+	if err := exec.Command("xdg-open", url).Start(); err != nil {
+		a.notify("Pannello Localcomm", url)
 	}
 }
 

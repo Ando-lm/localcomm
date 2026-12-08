@@ -41,6 +41,7 @@ account e senza aprire l'app ogni volta.
 | Pairing con codice + TLS pinnato | ✅ |
 | mDNS multi-dispositivo | ✅ |
 | Icona di stato nel tray (SNI) | ✅ |
+| Pannello di controllo locale (browser) | ✅ |
 | Notifica e icona launcher colorate su Android | ✅ |
 | Shizuku (A→L automatico) | 🔜 fase 3 |
 
@@ -189,10 +190,12 @@ protocollo e lo stesso handshake HMAC del Wi-Fi. L'icona diventa **blu**.
 Serve un'associazione Bluetooth di sistema, **una sola volta**:
 
 1. Sul PC: tasto destro sull'icona del tray → **Associa via Bluetooth…**
-   (oppure `localcommd bt-pair`). Il PC diventa visibile per 5 minuti e
-   accetta automaticamente l'associazione.
+   (oppure `localcommd bt-pair`, o il pulsante **Associa Bluetooth…** nel
+   pannello). Il PC diventa visibile per 5 minuti e accetta automaticamente
+   l'associazione.
 2. Sul tablet: **Impostazioni → Bluetooth → Abbina nuovo dispositivo →
-   CachyOS-QB8**.
+   CachyOS-QB8**, oppure il pulsante **Associa Bluetooth** nell'app (compare
+   la richiesta di sistema: conferma).
 3. Da quel momento il fallback è automatico: Wi-Fi preferito, Bluetooth se il
    Wi-Fi manca. Quando il Wi-Fi torna, l'app passa di nuovo a Wi-Fi da sola.
 
@@ -201,12 +204,31 @@ clip resta protetto dal segreto condiviso Localcomm (HMAC), quindi associare un
 dispositivo non basta per leggere gli appunti. Il link è cifrato dal sistema
 quando i dispositivi sono associati.
 
+## Pannello di controllo
+
+Un **clic sull'icona** nel tray (oppure `localcommd panel`) apre un piccolo
+pannello nel browser:
+
+- stato e trasporto (Wi-Fi / Bluetooth);
+- **Accoppia dispositivo** (codice);
+- **Dimentica** un dispositivo;
+- pausa / riprendi;
+- **Associa Bluetooth…**;
+- riavvia il servizio.
+
+![Pannello](docs/screenshots/panel.png)
+
+Il pannello ascolta solo su `127.0.0.1`, su una porta casuale, e richiede un
+token casuale nell'URL. Funziona su qualsiasi desktop, GNOME compreso.
+
 ## Disaccoppiare un dispositivo
 
 Lato Linux:
 
-- **tray**: tasto destro sull'icona → **Dimentica &lt;nome&gt;**;
-- **CLI**: `localcommd forget <id>` (l'id si vede in `localcommd status`).
+- **clic sull'icona** → pannello → **Dimentica**;
+- **CLI**: `localcommd forget <id>` (l'id si vede in `localcommd status`);
+- se il menu contestuale del tray è supportato dal desktop:
+  tasto destro → **Dimentica &lt;nome&gt;**.
 
 La rimozione chiude subito la connessione e cancella il segreto condiviso.
 Se vuoi rimuovere anche l'associazione Bluetooth di sistema, usa le

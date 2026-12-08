@@ -10,8 +10,10 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -23,6 +25,7 @@ import (
 	"localcomm/internal/config"
 	"localcomm/internal/control"
 	"localcomm/internal/identity"
+	"localcomm/internal/panel"
 	"localcomm/internal/server"
 )
 
@@ -67,6 +70,8 @@ func main() {
 			fmt.Sscanf(flag.Arg(1), "%d", &minutes)
 		}
 		err = cmdBTPair(minutes)
+	case "panel":
+		err = cmdPanel()
 	case "version":
 		fmt.Println("localcommd", version)
 	default:
@@ -91,6 +96,7 @@ Uso:
   localcommd pause | resume                    sospende o riattiva la sincronizzazione
   localcommd forget ID                         rimuove un dispositivo accoppiato
   localcommd bt-pair [minuti]                  rende il PC visibile via Bluetooth
+  localcommd panel                             apre il pannello di controllo
   localcommd version
 
 Variabili d'ambiente lette dal demone:
@@ -246,6 +252,36 @@ func runDaemon(cfgPath string, debug bool) error {
 		}
 	}()
 
+	_ = os.MkdirAll(config.RuntimeDir(), 0o700)
+	panelServer, panelErr := panel.Start(panel.Actions{
+		Status: func() any { return buildStatus(cfg, ident, res.Backend, srv) },
+		Pair: func(minutes int) (string, time.Time, error) {
+			code, until := srv.StartPairing(time.Duration(minutes) * time.Minute)
+			return code, until, nil
+		},
+		Forget: func(id string) error {
+			srv.Disconnect(id)
+			if !cfg.RemovePeer(id) {
+				return fmt.Errorf("dispositivo %s non trovato", id)
+			}
+			return cfg.Save()
+		},
+		Pause: func(paused bool) error {
+			cfg.SetPaused(paused)
+			return cfg.Save()
+		},
+		BTPair: func(minutes int) error { return bt.MakeDiscoverable(minutes) },
+	}, logger)
+	if panelErr != nil {
+		logger.Printf("pannello: %v", panelErr)
+	} else {
+		panelURLPath := filepath.Join(config.RuntimeDir(), "panel.url")
+		_ = os.WriteFile(panelURLPath, []byte(panelServer.URL()+"\n"), 0o600)
+		defer os.Remove(panelURLPath)
+		defer panelServer.Close()
+		logger.Printf("pannello: %s", panelServer.URL())
+	}
+
 	logger.Printf("pronto: %s (%s), porta %d", cfg.Name, cfg.DeviceID, cfg.Port)
 	logger.Printf("accoppiamento: localcommd pair")
 
@@ -340,6 +376,20 @@ func cmdBTPair(minutes int) error {
 	}
 	fmt.Printf("Bluetooth visibile per %d minuti.\n", minutes)
 	fmt.Println("Sul tablet: Impostazioni -> Bluetooth -> Abbina nuovo dispositivo -> CachyOS-QB8.")
+	return nil
+}
+
+func cmdPanel() error {
+	path := filepath.Join(config.RuntimeDir(), "panel.url")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("pannello non disponibile: %w", err)
+	}
+	url := strings.TrimSpace(string(data))
+	fmt.Println(url)
+	if err := exec.Command("xdg-open", url).Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "apri manualmente: %v\n", err)
+	}
 	return nil
 }
 

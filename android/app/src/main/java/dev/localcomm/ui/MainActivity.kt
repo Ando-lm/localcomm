@@ -2,6 +2,9 @@ package dev.localcomm.ui
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -12,6 +15,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import dev.localcomm.Config
 import dev.localcomm.process.ClipboardSendActivity
 import dev.localcomm.service.LauncherIcon
@@ -183,6 +187,11 @@ class MainActivity : Activity() {
         btRow.addView(btText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         btRow.addView(btSwitch)
         sync.addView(btRow)
+
+        sync.addView(Ui.spacing(this, 10))
+        val bondButton = Ui.button(this, "Associa Bluetooth")
+        bondButton.setOnClickListener { bondBluetooth() }
+        sync.addView(bondButton)
         root.addView(sync)
 
         root.addView(Ui.spacing(this, 16))
@@ -304,8 +313,40 @@ class MainActivity : Activity() {
         runCatching { startActivity(intent) }
     }
 
-    private fun requestRuntimePermissions() {
-        val missing = mutableListOf<String>()
+    private fun bondBluetooth() {
+        if (config.btAddr.isEmpty()) {
+            toast("Connettiti prima via Wi-Fi per ricevere l'indirizzo Bluetooth")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestRuntimePermissions()
+            return
+        }
+        val manager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter = manager?.adapter
+        if (adapter == null || !adapter.isEnabled) {
+            toast("Attiva il Bluetooth")
+            return
+        }
+        val device = adapter.getRemoteDevice(config.btAddr)
+        when (device.bondState) {
+            BluetoothDevice.BOND_BONDED -> toast("Già associato")
+            BluetoothDevice.BOND_BONDING -> toast("Associazione in corso…")
+            else -> {
+                device.createBond()
+                toast("Conferma l'associazione sul tablet")
+            }
+        }
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun requestRuntimePermissions() {        val missing = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
