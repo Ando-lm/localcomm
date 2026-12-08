@@ -3,6 +3,8 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ASSUME_YES=0
+[ "${1:-}" = "--yes" ] || [ "${1:-}" = "-y" ] && ASSUME_YES=1
 BIN_DIR="${HOME}/.local/bin"
 UNIT_DIR="${HOME}/.config/systemd/user"
 
@@ -45,8 +47,14 @@ else
     echo "  $BIN_DIR/localcomm-tray"
 fi
 
+# shellcheck source=common.sh
+source "$HERE/common.sh"
+open_firewall
+open_panel_prompt
+
 echo
-echo "Accoppiamento:  localcommd pair   (oppure clic sull'icona → pannello)"
-echo "Firewall:      sudo ufw allow 45870/tcp"
+echo "Accoppiamento:  clicca sull'icona di Localcomm nel tray → Accoppia dispositivo"
+echo "                (oppure: localcommd pair)"
+echo "Firewall:      porta ${PORT}/tcp"
 echo "GNOME:         serve gnome-shell-extension-appindicator per l'icona nel tray."
 echo "KDE:           se l'icona è nascosta, trascinala fuori dal vassoio."

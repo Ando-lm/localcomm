@@ -92,8 +92,8 @@ Scarica `localcomm-<versione>-linux-amd64.tar.gz` dalla pagina
 [Releases](https://github.com/Ando-lm/localcomm/releases), poi:
 
 ```bash
-tar xzf localcomm-0.1.0-linux-amd64.tar.gz
-cd localcomm-0.1.0-linux-amd64
+tar xzf localcomm-0.1.1-linux-amd64.tar.gz
+cd localcomm-0.1.1-linux-amd64
 ./install.sh
 ```
 

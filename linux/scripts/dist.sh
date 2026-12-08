@@ -30,6 +30,7 @@ for ARCH in amd64 arm64; do
     cp "$ROOT/linux/contrib/localcomm-tray.service" "$OUT/contrib/"
     cp "$ROOT/linux/contrib/localcomm.desktop" "$OUT/contrib/"
     cp "$ROOT/linux/scripts/install-prebuilt.sh" "$OUT/install.sh"
+    cp "$ROOT/linux/scripts/common.sh" "$OUT/common.sh"
     cp "$ROOT/linux/scripts/uninstall.sh" "$OUT/uninstall.sh"
     cp "$ROOT/README.md" "$OUT/README.md"
     cp "$ROOT/LICENSE" "$OUT/LICENSE"

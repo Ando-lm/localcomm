@@ -3,6 +3,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ASSUME_YES=0
+[ "${1:-}" = "--yes" ] || [ "${1:-}" = "-y" ] && ASSUME_YES=1
 BIN_DIR="${HOME}/.local/bin"
 UNIT_DIR="${HOME}/.config/systemd/user"
 DOC_DIR="${HOME}/.local/share/localcomm"
@@ -19,12 +21,18 @@ cp "$ROOT/linux/contrib/localcomm.service" "$UNIT_DIR/localcomm.service"
 cp "$ROOT/linux/contrib/localcomm-tray.service" "$UNIT_DIR/localcomm-tray.service"
 cp "$ROOT/README.md" "$DOC_DIR/README.md"
 
+# shellcheck source=common.sh
+source "$ROOT/linux/scripts/common.sh"
+
 # Make sure the user manager knows the graphical session variables.
 systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP DBUS_SESSION_BUS_ADDRESS 2>/dev/null || true
 
 systemctl --user daemon-reload
 systemctl --user enable --now localcomm.service
 systemctl --user enable --now localcomm-tray.service
+
+open_firewall
+open_panel_prompt
 
 # On desktops that do not pull in graphical-session.target (some GNOME
 # setups), fall back to the XDG autostart directory.

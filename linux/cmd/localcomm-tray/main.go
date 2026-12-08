@@ -33,6 +33,7 @@ type app struct {
 	serviceUp bool
 	paused    bool
 	signature string
+	hinted    bool
 
 	quit     chan struct{}
 	quitOnce sync.Once
@@ -137,6 +138,23 @@ func (a *app) update(serviceUp bool, st control.Status, _ error) {
 	a.tray.SetState(state, "Localcomm", subtitle)
 	a.log.Printf("stato: %s (%s)", state, subtitle)
 	a.rebuildMenu()
+	if serviceUp && len(st.Peers) == 0 && len(st.PCPeers) == 0 {
+		a.maybeHintFirstRun()
+	}
+}
+
+func (a *app) maybeHintFirstRun() {
+	if a.hinted {
+		return
+	}
+	a.hinted = true
+	marker := filepath.Join(config.ConfigDir(), "first-run-notified")
+	if _, err := os.Stat(marker); err == nil {
+		return
+	}
+	_ = os.MkdirAll(config.ConfigDir(), 0o700)
+	_ = os.WriteFile(marker, []byte(time.Now().Format(time.RFC3339)), 0o600)
+	a.notify("Localcomm è pronto", "Clicca sull'icona nel tray → Accoppia dispositivo")
 }
 
 func (a *app) rebuildMenu() {
