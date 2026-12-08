@@ -86,6 +86,31 @@ Per installare demone e icona come servizi utente:
 ./linux/scripts/install.sh
 ```
 
+### Dalla release (nessun Go richiesto)
+
+Scarica `localcomm-<versione>-linux-amd64.tar.gz` dalla pagina
+[Releases](https://github.com/Ando-lm/localcomm/releases), poi:
+
+```bash
+tar xzf localcomm-0.1.0-linux-amd64.tar.gz
+cd localcomm-0.1.0-linux-amd64
+./install.sh
+```
+
+Il tarball contiene i binari **statici** (`localcommd`, `localcomm-tray`),
+i servizi systemd utente, `install.sh` e `uninstall.sh`. Su ARM usa
+`linux-arm64`.
+
+### Arch / CachyOS (PKGBUILD)
+
+```bash
+git clone https://github.com/Ando-lm/localcomm
+cd localcomm/packaging
+makepkg -si
+```
+
+Installa in `/usr/bin` con i servizi utente in `/usr/lib/systemd/user`.
+
 Il tray usa **StatusNotifierItem**, lo standard cross-desktop:
 
 - **KDE Plasma**: supportato nativamente.

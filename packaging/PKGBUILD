@@ -1,0 +1,43 @@
+# Maintainer: Ando-lm <https://github.com/Ando-lm>
+pkgname=localcomm
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Condivisione appunti Linux <-> Android in LAN/Bluetooth, cifrata, senza cloud"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Ando-lm/localcomm"
+license=('MIT')
+depends=('bluez')
+optdepends=(
+    'wl-clipboard: clipboard su Wayland'
+    'xclip: clipboard su X11'
+    'libnotify: notifiche del tray'
+    'xdg-utils: aprire il pannello dal tray'
+)
+makedepends=('go')
+source=("git+https://github.com/Ando-lm/localcomm.git")
+sha256sums=('SKIP')
+
+build() {
+    cd "$srcdir/localcomm/linux"
+    export CGO_ENABLED=0
+    go build -trimpath -ldflags "-s -w" -o localcommd ./cmd/localcommd
+    go build -trimpath -ldflags "-s -w" -o localcomm-tray ./cmd/localcomm-tray
+}
+
+package() {
+    install -Dm755 "$srcdir/localcomm/linux/localcommd" "$pkgdir/usr/bin/localcommd"
+    install -Dm755 "$srcdir/localcomm/linux/localcomm-tray" "$pkgdir/usr/bin/localcomm-tray"
+
+    install -Dm644 "$srcdir/localcomm/README.md" "$pkgdir/usr/share/doc/localcomm/README.md"
+    install -Dm644 "$srcdir/localcomm/docs/PROTOCOL.md" "$pkgdir/usr/share/doc/localcomm/PROTOCOL.md"
+    install -Dm644 "$srcdir/localcomm/docs/PAIRING.md" "$pkgdir/usr/share/doc/localcomm/PAIRING.md"
+    install -Dm644 "$srcdir/localcomm/LICENSE" "$pkgdir/usr/share/licenses/localcomm/LICENSE"
+
+    sed 's#%h/.local/bin/#/usr/bin/#g' \
+        "$srcdir/localcomm/linux/contrib/localcomm.service" \
+        > "$pkgdir/usr/lib/systemd/user/localcomm.service"
+    sed 's#%h/.local/bin/#/usr/bin/#g' \
+        "$srcdir/localcomm/linux/contrib/localcomm-tray.service" \
+        > "$pkgdir/usr/lib/systemd/user/localcomm-tray.service"
+    chmod 644 "$pkgdir/usr/lib/systemd/user/localcomm.service" "$pkgdir/usr/lib/systemd/user/localcomm-tray.service"
+}

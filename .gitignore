@@ -16,3 +16,6 @@ android/captures/
 # Editors / OS
 .DS_Store
 *.swp
+
+# build artifacts
+dist/
