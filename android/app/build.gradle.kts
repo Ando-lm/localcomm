@@ -36,6 +36,12 @@ android {
 
 dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.0.21")
-    // QR decoding only: pure Java, no AndroidX and no Google Play Services.
+    // QR decoding: pure Java, no Google Play Services.
     implementation("com.google.zxing:core:3.5.3")
+    // CameraX: preview and analysis with automatic rotation handling.
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.camera:camera-core:1.4.1")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
 }
