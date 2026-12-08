@@ -21,21 +21,23 @@ func listenTLS(port int, cfg *tls.Config) (net.Listener, error) {
 
 // peer is a connected Android device.
 type peer struct {
-	id   string
-	name string
-	conn net.Conn
-	send chan []byte
-	done chan struct{}
-	once sync.Once
+	id        string
+	name      string
+	transport string
+	conn      net.Conn
+	send      chan []byte
+	done      chan struct{}
+	once      sync.Once
 }
 
-func newPeer(id, name string, conn net.Conn) *peer {
+func newPeer(id, name, transport string, conn net.Conn) *peer {
 	return &peer{
-		id:   id,
-		name: name,
-		conn: conn,
-		send: make(chan []byte, 64),
-		done: make(chan struct{}),
+		id:        id,
+		name:      name,
+		transport: transport,
+		conn:      conn,
+		send:      make(chan []byte, 64),
+		done:      make(chan struct{}),
 	}
 }
 

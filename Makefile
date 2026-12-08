@@ -2,6 +2,7 @@
 
 build:
 	cd linux && go build -o bin/localcommd ./cmd/localcommd
+	cd linux && go build -o bin/localcomm-tray ./cmd/localcomm-tray
 	cd linux && go build -o bin/lctest ./cmd/lctest
 
 apk:

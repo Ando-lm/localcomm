@@ -228,7 +228,7 @@ func (s *Server) handlePair(conn net.Conn, m proto.Message) *peer {
 		return nil
 	}
 	s.log.Printf("paired new device %q (%s) from %s", m.Name, m.DeviceID, conn.RemoteAddr())
-	return newPeer(m.DeviceID, m.Name, conn)
+	return newPeer(m.DeviceID, m.Name, "lan", conn)
 }
 
 func (s *Server) handleHello(conn net.Conn, m proto.Message) *peer {
@@ -262,7 +262,7 @@ func (s *Server) handleHello(conn net.Conn, m proto.Message) *peer {
 		return nil
 	}
 	s.cfg.TouchPeer(cp.ID, conn.RemoteAddr().String())
-	return newPeer(cp.ID, cp.Name, conn)
+	return newPeer(cp.ID, cp.Name, "lan", conn)
 }
 
 func (s *Server) register(p *peer) {
@@ -376,13 +376,14 @@ func (s *Server) takePairCode(deviceID, nonce, proof string) (string, bool) {
 	return code, true
 }
 
-// Online returns the ids of connected peers.
-func (s *Server) Online() []string {
+// OnlinePeers returns a map of connected peer ids to their transport
+// ("lan" or "bt").
+func (s *Server) OnlinePeers() map[string]string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]string, 0, len(s.peers))
-	for id := range s.peers {
-		out = append(out, id)
+	out := make(map[string]string, len(s.peers))
+	for id, p := range s.peers {
+		out[id] = p.transport
 	}
 	return out
 }

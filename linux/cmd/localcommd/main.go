@@ -297,29 +297,11 @@ func cmdForget(id string) error {
 // helpers
 // ---------------------------------------------------------------------------
 
-type statusPeer struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Online   bool   `json:"online"`
-	LastAddr string `json:"last_addr,omitempty"`
-}
+type statusData = control.Status
 
-type statusData struct {
-	DeviceID    string       `json:"device_id"`
-	Name        string       `json:"name"`
-	Backend     string       `json:"backend"`
-	Port        int          `json:"port"`
-	Fingerprint string       `json:"fingerprint"`
-	Paused      bool         `json:"paused"`
-	Peers       []statusPeer `json:"peers"`
-}
-
-func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, srv *server.Server) statusData {
-	online := make(map[string]bool)
-	for _, id := range srv.Online() {
-		online[id] = true
-	}
-	st := statusData{
+func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, srv *server.Server) control.Status {
+	online := srv.OnlinePeers()
+	st := control.Status{
 		DeviceID:    cfg.DeviceID,
 		Name:        cfg.Name,
 		Backend:     backend,
@@ -328,11 +310,13 @@ func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, s
 		Paused:      cfg.IsPaused(),
 	}
 	for _, p := range cfg.Snapshot() {
-		st.Peers = append(st.Peers, statusPeer{
-			ID:       p.ID,
-			Name:     p.Name,
-			Online:   online[p.ID],
-			LastAddr: p.LastAddr,
+		transport, isOnline := online[p.ID]
+		st.Peers = append(st.Peers, control.StatusPeer{
+			ID:        p.ID,
+			Name:      p.Name,
+			Online:    isOnline,
+			Transport: transport,
+			LastAddr:  p.LastAddr,
 		})
 	}
 	return st

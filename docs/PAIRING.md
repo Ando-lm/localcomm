@@ -18,6 +18,9 @@ In un altro terminale:
 localcommd pair
 ```
 
+Oppure, se hai l'icona nel tray: tasto destro sull'icona → **Accoppia
+dispositivo…** (il codice appare in una notifica).
+
 Compare un codice di 9 caratteri, valido 2 minuti:
 
 ```

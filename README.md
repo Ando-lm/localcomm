@@ -16,6 +16,7 @@ account e senza aprire l'app ogni volta.
 │  wl-clipboard / xclip / Klipper                       │
 │        ⇅                                              │
 │  localcommd (Go)  ── mDNS ── TLS 1.3 ── hub multi-peer│
+│  localcomm-tray (icona di stato SNI)                 │
 └──────────────────────────┬────────────────────────────┘
                            │  LAN
 ┌──────────────────────────┴─────────────────── Android ─┐
@@ -34,6 +35,7 @@ account e senza aprire l'app ogni volta.
 | Sync testo A→L via PROCESS_TEXT / share | ✅ |
 | Pairing con codice + TLS pinnato | ✅ |
 | mDNS multi-dispositivo | ✅ |
+| Icona di stato nel tray (SNI) | ✅ |
 | Shizuku (A→L automatico) | 🔜 fase 3 |
 | Fallback Bluetooth | 🔜 fase 5 |
 
@@ -41,7 +43,7 @@ account e senza aprire l'app ogni volta.
 
 ```
 Localcomm/
-├── linux/        demone Go (localcommd) + client di test (lctest)
+├── linux/        demone Go (localcommd), icona tray (localcomm-tray), client di test (lctest)
 ├── android/      app Kotlin senza dipendenze esterne
 ├── docs/         PROTOCOL.md, PAIRING.md, MAGICOS-NOTES.md
 └── Makefile
@@ -56,14 +58,27 @@ Requisiti: Go 1.22+, `wl-clipboard` (Wayland) oppure `xclip` (X11).
 ```bash
 cd linux
 go build -o bin/localcommd ./cmd/localcommd
+go build -o bin/localcomm-tray ./cmd/localcomm-tray
 ./bin/localcommd run
 ```
 
-Per installarlo come servizio utente:
+Per installare demone e icona come servizi utente:
 
 ```bash
 ./linux/scripts/install.sh
 ```
+
+Il tray usa **StatusNotifierItem**, lo standard cross-desktop:
+
+- **KDE Plasma**: supportato nativamente.
+- **GNOME**: serve l'estensione [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/)
+  (`gnome-shell-extension-appindicator`). Senza estensione il demone funziona
+  comunque, ma l'icona non è visibile.
+- **XFCE, Cinnamon, Budgie, LXQt, Waybar, Sway/Hyprland**: supportati tramite
+  i rispettivi plugin SNI.
+
+Se l'icona compare nell'area nascosta del tray, trascinala fuori oppure
+attivala da *Configura il vassoio del sistema → Voci → Localcomm*.
 
 Apri la porta se hai un firewall:
 
@@ -93,6 +108,25 @@ L'app non usa AndroidX né altre dipendenze: solo la piattaforma Android.
 5. Dal tablet: seleziona il testo → **Invia a Linux**; oppure Condividi.
 
 Dettagli in [docs/PAIRING.md](docs/PAIRING.md).
+
+## Icona nel tray
+
+`localcomm-tray` mostra lo stato senza aprire nulla:
+
+| Icona | Significato |
+|---|---|
+| 🟩 **verde** | connesso a un dispositivo via Wi-Fi/LAN |
+| 🟦 **blu** | connesso via Bluetooth |
+| ⬜ **grigia** | nessun dispositivo collegato (o sync in pausa) |
+| ❌ **grigia con X rossa** | servizio non attivo |
+
+Clic sinistro: riepilogo dello stato. Clic destro: accoppia un dispositivo
+(mostra il codice in una notifica), pausa/riprendi, avvia/riavvia il servizio,
+esci.
+
+L'icona è un **StatusNotifierItem**, quindi funziona su KDE, GNOME (con
+l'estensione AppIndicator), XFCE, Cinnamon, Budgie, LXQt, Waybar e altri.
+Su GNOME senza estensione il demone continua a funzionare: manca solo l'icona.
 
 ## Comandi
 
@@ -162,6 +196,10 @@ go build -o bin/lctest ./cmd/lctest
 Build:
 
 ```bash
-make build   # demone
+make build   # demone + tray
 make apk     # APK debug
 ```
+
+## Licenza
+
+MIT — vedi [LICENSE](LICENSE).
