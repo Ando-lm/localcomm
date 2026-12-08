@@ -24,6 +24,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import dev.localcomm.Config
+import dev.localcomm.Profile
 import dev.localcomm.R
 import dev.localcomm.clip.ClipboardWriter
 import dev.localcomm.process.ClipboardSendActivity
@@ -36,9 +37,12 @@ import dev.localcomm.ui.MainActivity
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
 /**
@@ -55,6 +59,8 @@ class SyncService : Service() {
     @Volatile private var running = false
     @Volatile private var client: Transport? = null
     private var worker: Thread? = null
+    private var probeThread: Thread? = null
+    @Volatile private var preferredNotified = false
 
     private val pending = ArrayDeque<JSONObject>()
     private val pendingLock = Any()
@@ -114,6 +120,11 @@ class SyncService : Service() {
                 sender.execute { sendImage(uri) }
             }
             ACTION_RECONNECT -> kick()
+            ACTION_SWITCH_PREFERRED -> {
+                preferredNotified = false
+                cancelPreferredNotification()
+                kick()
+            }
         }
 
         ensureWorker()
@@ -128,6 +139,9 @@ class SyncService : Service() {
         runCatching { client?.close() }
         client = null
         serverThread = null
+        probeThread?.interrupt()
+        probeThread = null
+        cancelPreferredNotification()
         runCatching { unregisterReceiver(wakeReceiver) }
         runCatching {
             val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -161,6 +175,9 @@ class SyncService : Service() {
             serverThread = it
             it.start()
         }
+        if (probeThread?.isAlive != true) {
+            probeThread = Thread({ probeLoop() }, "localcomm-probe").also { it.start() }
+        }
     }
 
     private fun startAsForeground() {
@@ -189,7 +206,8 @@ class SyncService : Service() {
                 sleep(1_000)
                 continue
             }
-            if (!cfg.paired) {
+            val candidates = cfg.candidates()
+            if (candidates.isEmpty()) {
                 SyncState.set(SyncState.Status.OFF, transport = "")
                 sleep(1_000)
                 continue
@@ -198,39 +216,49 @@ class SyncService : Service() {
             SyncState.set(SyncState.Status.CONNECTING)
             var lastError: Throwable? = null
             var connection: Transport? = null
+            var selected: Profile? = null
 
-            // 1) Local network. Preferred because it is faster and handles images.
-            val target = parseAddress(cfg.serverAddr)
-            if (target != null && networkAvailable()) {
-                try {
-                    val lan = LanTransport.connect(target.first, target.second, cfg.serverFp.ifEmpty { null })
-                    lan.setReadTimeout(20_000)
-                    applyWelcome(Handshake.hello(lan, cfg.deviceId, cfg.secret))
-                    connection = lan
-                } catch (t: Throwable) {
-                    lastError = t
-                    Log.w(TAG, "lan: ${t.message}")
+            for (profile in candidates) {
+                if (!running) break
+                if (networkAvailable()) {
+                    val target = parseAddress(profile.addr)
+                    if (target != null) {
+                        try {
+                            val lan = LanTransport.connect(
+                                target.first,
+                                target.second,
+                                profile.fingerprint.ifEmpty { null },
+                            )
+                            lan.setReadTimeout(20_000)
+                            val welcome = Handshake.hello(lan, cfg.deviceId, profile.secret)
+                            selected = applyWelcome(profile, welcome)
+                            connection = lan
+                            break
+                        } catch (t: Throwable) {
+                            lastError = t
+                            Log.w(TAG, "lan ${profile.name}: ${t.message}")
+                        }
+                    }
+                }
+                if (cfg.useBluetooth && profile.btAddr.isNotEmpty() && bluetoothUsable()) {
+                    Log.i(TAG, "bt: tentativo verso ${profile.btAddr} (${profile.name})")
+                    try {
+                        val bt = connectBluetooth(profile.btAddr)
+                        val welcome = Handshake.hello(bt, cfg.deviceId, profile.secret)
+                        selected = applyWelcome(profile, welcome)
+                        connection = bt
+                        break
+                    } catch (t: Throwable) {
+                        lastError = t
+                        Log.w(TAG, "bt ${profile.name}: ${t.message}")
+                    }
                 }
             }
 
-            // 2) Bluetooth fallback.
-            if (connection == null && cfg.useBluetooth && cfg.btAddr.isNotEmpty() && bluetoothUsable()) {
-                Log.i(TAG, "bt: tentativo verso ${cfg.btAddr}")
-                try {
-                    val bt = BtTransport.connect(this, cfg.btAddr)
-                    bt.setReadTimeout(20_000)
-                    applyWelcome(Handshake.hello(bt, cfg.deviceId, cfg.secret))
-                    connection = bt
-                } catch (t: Throwable) {
-                    lastError = t
-                    Log.w(TAG, "bt: ${t.message}")
-                }
-            }
-
-            if (connection == null) {
+            if (connection == null || selected == null) {
                 SyncState.set(
                     SyncState.Status.ERROR,
-                    error = lastError?.message ?: "computer non raggiungibile",
+                    error = lastError?.message ?: "nessun computer raggiungibile",
                     transport = "",
                 )
                 if (running && !cfg.paused) {
@@ -241,8 +269,14 @@ class SyncService : Service() {
             }
 
             val active = connection
+            val profile = selected
+            cfg.markUsed(profile.id)
             client = active
-            SyncState.set(SyncState.Status.CONNECTED, server = cfg.serverName, transport = active.kind)
+            SyncState.set(SyncState.Status.CONNECTED, server = profile.name, transport = active.kind)
+            if (profile.id == cfg.preferredId) {
+                preferredNotified = false
+                cancelPreferredNotification()
+            }
             backoff = 2_000
             try {
                 flushPending(active)
@@ -261,9 +295,101 @@ class SyncService : Service() {
         }
     }
 
-    private fun applyWelcome(welcome: Handshake.Welcome) {
-        if (welcome.serverName.isNotEmpty()) cfg.serverName = welcome.serverName
-        if (welcome.btAddress.isNotEmpty()) cfg.btAddr = welcome.btAddress
+    private fun applyWelcome(profile: Profile, welcome: Handshake.Welcome): Profile {
+        val effectiveId = welcome.serverId.ifEmpty { profile.id }
+        if (effectiveId != profile.id) {
+            cfg.rekeyProfile(profile.id, effectiveId, welcome.serverName, welcome.btAddress)
+        } else {
+            cfg.updateProfile(profile.id, welcome.serverName, welcome.btAddress, null)
+        }
+        return profile.copy(
+            id = effectiveId,
+            name = welcome.serverName.ifEmpty { profile.name },
+            btAddr = welcome.btAddress.ifEmpty { profile.btAddr },
+        )
+    }
+
+    private fun connectBluetooth(address: String): Transport {
+        val executor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "localcomm-bt-connect").apply { isDaemon = true }
+        }
+        val future = executor.submit<Transport> { BtTransport.connect(this, address) }
+        return try {
+            future.get(15, TimeUnit.SECONDS)
+        } catch (timeout: java.util.concurrent.TimeoutException) {
+            future.cancel(true)
+            throw IOException("timeout bluetooth")
+        } finally {
+            executor.shutdown()
+        }
+    }
+
+    private fun probeLoop() {
+        var first = true
+        while (running) {
+            try {
+                Thread.sleep(if (first) 30_000 else 120_000)
+            } catch (_: InterruptedException) {
+                return
+            }
+            first = false
+            if (!running || cfg.paused) continue
+            val preferred = cfg.profile(cfg.preferredId)
+            if (preferred == null || cfg.activeId == preferred.id) {
+                preferredNotified = false
+                cancelPreferredNotification()
+                continue
+            }
+            if (tcpReachable(preferred.addr)) {
+                showPreferredNotification(preferred)
+            } else {
+                preferredNotified = false
+                cancelPreferredNotification()
+            }
+        }
+    }
+
+    private fun tcpReachable(address: String): Boolean {
+        val target = parseAddress(address) ?: return false
+        return runCatching {
+            Socket().use { it.connect(InetSocketAddress(target.first, target.second), 2_000) }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun showPreferredNotification(profile: Profile) {
+        if (preferredNotified) return
+        preferredNotified = true
+        val switch = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, SyncService::class.java).setAction(ACTION_SWITCH_PREFERRED),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(StatusAssets.small(StatusAssets.GRAY))
+            .setContentTitle("${profile.name} è raggiungibile")
+            .setContentText("Tocca per passare al PC preferito")
+            .setContentIntent(switch)
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ic_send),
+                    "Passa",
+                    switch,
+                ).build(),
+            )
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                .notify(PREFERRED_NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun cancelPreferredNotification() {
+        runCatching {
+            getSystemService(NotificationManager::class.java).cancel(PREFERRED_NOTIFICATION_ID)
+        }
     }
 
     private fun networkAvailable(): Boolean = runCatching {
@@ -449,7 +575,7 @@ class SyncService : Service() {
 
         val title = when (SyncState.status) {
             SyncState.Status.CONNECTED ->
-                "Connesso a ${cfg.serverName.ifEmpty { "Linux" }}${if (SyncState.transport == "bt") " · Bluetooth" else " · Wi-Fi"}"
+                "Connesso a ${SyncState.serverName.ifEmpty { "Linux" }}${if (SyncState.transport == "bt") " · Bluetooth" else " · Wi-Fi"}"
             SyncState.Status.CONNECTING -> "Connessione al computer…"
             SyncState.Status.PAUSED -> "Sincronizzazione in pausa"
             SyncState.Status.ERROR -> "Non connesso"
@@ -522,10 +648,12 @@ class SyncService : Service() {
         const val ACTION_START = "dev.localcomm.action.START"
         const val ACTION_STOP = "dev.localcomm.action.STOP"
         const val ACTION_RECONNECT = "dev.localcomm.action.RECONNECT"
+        const val ACTION_SWITCH_PREFERRED = "dev.localcomm.action.SWITCH_PREFERRED"
         const val ACTION_SEND_TEXT = "dev.localcomm.action.SEND_TEXT"
         const val ACTION_SEND_IMAGE = "dev.localcomm.action.SEND_IMAGE"
         const val EXTRA_TEXT = "text"
         const val EXTRA_URI = "uri"
+        private const val PREFERRED_NOTIFICATION_ID = 43
 
         fun start(context: Context) = launch(context, Intent(context, SyncService::class.java).setAction(ACTION_START))
 

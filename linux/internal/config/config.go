@@ -19,19 +19,40 @@ type Peer struct {
 	Fingerprint string    `json:"fingerprint,omitempty"`
 	LastAddr    string    `json:"last_addr,omitempty"`
 	AddedAt     time.Time `json:"added_at"`
+
+	// Reserved for the future account service.
+	AccountID string `json:"account_id,omitempty"`
+	DeviceKey string `json:"device_key,omitempty"`
+}
+
+// PCPeer is another Localcomm daemon (PC to PC sync).
+type PCPeer struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Addr        string    `json:"addr"`
+	Fingerprint string    `json:"fingerprint,omitempty"`
+	Secret      string    `json:"secret"`
+	AddedAt     time.Time `json:"added_at"`
+
+	// Reserved for the future account service.
+	AccountID string   `json:"account_id,omitempty"`
+	DeviceKey string   `json:"device_key,omitempty"`
+	Endpoints []string `json:"endpoints,omitempty"`
+	RelayURL  string   `json:"relay_url,omitempty"`
 }
 
 // Config is the on disk configuration.
 type Config struct {
-	DeviceID   string `json:"device_id"`
-	Name       string `json:"name"`
-	Port       int    `json:"port"`
-	Clipboard  string `json:"clipboard"`
-	PollMS     int    `json:"poll_ms"`
-	SyncImages bool   `json:"sync_images"`
-	MaxImageMB int    `json:"max_image_mb"`
-	Paused     bool   `json:"paused"`
-	Peers      []Peer `json:"peers"`
+	DeviceID   string   `json:"device_id"`
+	Name       string   `json:"name"`
+	Port       int      `json:"port"`
+	Clipboard  string   `json:"clipboard"`
+	PollMS     int      `json:"poll_ms"`
+	SyncImages bool     `json:"sync_images"`
+	MaxImageMB int      `json:"max_image_mb"`
+	Paused     bool     `json:"paused"`
+	Peers      []Peer   `json:"peers"`
+	PCPeers    []PCPeer `json:"pc_peers,omitempty"`
 
 	path string
 	mu   sync.Mutex
@@ -49,8 +70,13 @@ func ConfigDir() string {
 	return filepath.Join(home, ".config", "localcomm")
 }
 
-// RuntimeDir returns the directory used for the control socket.
+// RuntimeDir returns the directory used for the control socket and panel URL.
+// LOCALCOMM_RUNTIME_DIR allows running a second instance (or a test) with the
+// normal graphical environment.
 func RuntimeDir() string {
+	if x := os.Getenv("LOCALCOMM_RUNTIME_DIR"); x != "" {
+		return x
+	}
 	if x := os.Getenv("XDG_RUNTIME_DIR"); x != "" {
 		return filepath.Join(x, "localcomm")
 	}
@@ -225,6 +251,53 @@ func (c *Config) Snapshot() []Peer {
 	defer c.mu.Unlock()
 	out := make([]Peer, len(c.Peers))
 	copy(out, c.Peers)
+	return out
+}
+
+// PCPeerByID returns another daemon by id.
+func (c *Config) PCPeerByID(id string) (PCPeer, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, p := range c.PCPeers {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return PCPeer{}, false
+}
+
+// UpsertPCPeer adds or replaces a PC peer.
+func (c *Config) UpsertPCPeer(p PCPeer) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.PCPeers {
+		if c.PCPeers[i].ID == p.ID {
+			c.PCPeers[i] = p
+			return
+		}
+	}
+	c.PCPeers = append(c.PCPeers, p)
+}
+
+// RemovePCPeer deletes a PC peer.
+func (c *Config) RemovePCPeer(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, p := range c.PCPeers {
+		if p.ID == id {
+			c.PCPeers = append(c.PCPeers[:i], c.PCPeers[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+// SnapshotPCPeers returns a copy of the PC peers.
+func (c *Config) SnapshotPCPeers() []PCPeer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]PCPeer, len(c.PCPeers))
+	copy(out, c.PCPeers)
 	return out
 }
 

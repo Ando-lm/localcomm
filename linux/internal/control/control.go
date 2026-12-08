@@ -17,11 +17,13 @@ import (
 
 // Handler implements the daemon side commands.
 type Handler struct {
-	Pair   func(minutes int) (code string, until time.Time, err error)
-	Status func() any
-	Pause  func(paused bool) error
-	Forget func(id string) error
-	BTPair func(minutes int) error
+	Pair       func(minutes int) (code string, until time.Time, err error)
+	Status     func() any
+	Pause      func(paused bool) error
+	Forget     func(id string) error
+	BTPair     func(minutes int) error
+	PeerAdd    func(addr, code string) (any, error)
+	PeerRemove func(id string) error
 }
 
 // Request is sent by the CLI.
@@ -30,6 +32,8 @@ type Request struct {
 	Minutes int    `json:"minutes,omitempty"`
 	Paused  *bool  `json:"paused,omitempty"`
 	ID      string `json:"id,omitempty"`
+	Addr    string `json:"addr,omitempty"`
+	Code    string `json:"code,omitempty"`
 }
 
 // Response is returned by the daemon.
@@ -161,6 +165,41 @@ func serveConn(conn net.Conn, h Handler, logger *log.Logger) {
 			minutes = 5
 		}
 		if err := h.BTPair(minutes); err != nil {
+			resp.Error = err.Error()
+			break
+		}
+		resp.OK = true
+	case "peer-add":
+		if h.PeerAdd == nil {
+			resp.Error = "peer non disponibile"
+			break
+		}
+		if req.Addr == "" || req.Code == "" {
+			resp.Error = "indirizzo e codice sono obbligatori"
+			break
+		}
+		peer, err := h.PeerAdd(req.Addr, req.Code)
+		if err != nil {
+			resp.Error = err.Error()
+			break
+		}
+		data, err := json.Marshal(peer)
+		if err != nil {
+			resp.Error = err.Error()
+			break
+		}
+		resp.OK = true
+		resp.Data = data
+	case "peer-remove":
+		if h.PeerRemove == nil {
+			resp.Error = "peer non disponibile"
+			break
+		}
+		if req.ID == "" {
+			resp.Error = "id del peer mancante"
+			break
+		}
+		if err := h.PeerRemove(req.ID); err != nil {
 			resp.Error = err.Error()
 			break
 		}

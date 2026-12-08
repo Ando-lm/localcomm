@@ -38,6 +38,8 @@ account e senza aprire l'app ogni volta.
 | A→L: azione **Invia appunti** (senza Shizuku) | ✅ |
 | A→L: PROCESS_TEXT / share | ✅ |
 | Fallback Bluetooth (RFCOMM/SPP) | ✅ |
+| Lista multi-PC con preferito e failover | ✅ |
+| Peer PC ↔ PC | ✅ |
 | Pairing con codice + TLS pinnato | ✅ |
 | mDNS multi-dispositivo | ✅ |
 | Icona di stato nel tray (SNI) | ✅ |
@@ -131,6 +133,37 @@ L'app non usa AndroidX né altre dipendenze: solo la piattaforma Android.
 > Con Shizuku (fase 3) l'invio diventerà completamente automatico.
 
 Dettagli in [docs/PAIRING.md](docs/PAIRING.md).
+
+## Più computer
+
+Puoi accoppiare più PC (casa, ufficio, notebook) senza perdere i precedenti:
+
+- la card **COMPUTER** elenca i profili; la **stella** indica il **preferito**;
+- **Usa** sposta subito la sincronizzazione su quel PC;
+- **Dimentica** rimuove solo quel profilo;
+- **Bluetooth** associa il tablet a quel PC (una volta);
+- l'app prova prima il **preferito**, poi gli altri (LAN e poi Bluetooth);
+- se il preferito torna raggiungibile mentre sei su un altro PC, l'app **resta**
+  su quello attivo e mostra una **notifica “Passa”** per spostarti quando vuoi.
+
+Il clipboard è condiviso con **un PC alla volta**: è la connessione attiva a
+ricevere i clip. Il failover scatta se quel PC sparisce.
+
+## PC ↔ PC
+
+Due PC possono condividere gli appunti tra loro (e con il tablet connesso a uno
+dei due):
+
+1. sul PC di destinazione: `localcommd pair` (codice);
+2. sull'altro PC: `localcommd peer-add <ip:porta> <codice>`;
+3. `localcommd status` mostra la sezione **PC** con lo stato del link.
+
+Il link è **bidirezionale**: chi si connette invia i propri clip e applica quelli
+dell'altro; i clip vengono inoltrati anche ai client Android collegati. Per
+rimuovere: `localcommd peer-remove <id>`.
+
+I profili PC hanno già i campi riservati per un futuro servizio di presenza
+(`account_id`, `device_key`, `endpoints`, `relay_url`).
 
 ## Icona nel tray
 
@@ -243,6 +276,8 @@ localcommd status           stato, backend clipboard, dispositivi online
 localcommd pause | resume   sospende o riattiva la sincronizzazione
 localcommd forget ID        rimuove un dispositivo accoppiato
 localcommd bt-pair [minuti] rende il PC visibile via Bluetooth
+localcommd peer-add IP:PORTA CODICE  associa un altro PC
+localcommd peer-remove ID   rimuove un PC associato
 ```
 
 ## Configurazione

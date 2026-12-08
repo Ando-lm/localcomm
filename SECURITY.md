@@ -27,8 +27,10 @@ Includi:
   ma per protezione completa confronta una volta il fingerprint mostrato da
   `localcommd status` con quello memorizzato dall'app.
 - **Dispositivi**: un dispositivo accoppiato può inviare e ricevere clip
-  finché il pairing non viene rimosso (`localcommd forget <id>` o tray →
-  Dimentica).
+  finché il pairing non viene rimosso (`localcommd forget <id>` o pannello →
+  Dimentica). Lo stesso vale per i peer PC (`localcommd peer-remove <id>`).
+- **Peer PC**: il pairing tra due daemon usa lo stesso codice monouso e lo
+  stesso handshake HMAC; il link è TLS 1.3 con fingerprint pinnato.
 - **Bluetooth**: il demone registra un agent BlueZ che accetta
   automaticamente l'associazione di sistema; l'autorizzazione vera resta
   l'handshake HMAC con il segreto Localcomm. Il link è cifrato dal sistema

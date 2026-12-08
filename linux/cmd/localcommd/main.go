@@ -26,6 +26,7 @@ import (
 	"localcomm/internal/control"
 	"localcomm/internal/identity"
 	"localcomm/internal/panel"
+	"localcomm/internal/peerlink"
 	"localcomm/internal/server"
 )
 
@@ -72,6 +73,18 @@ func main() {
 		err = cmdBTPair(minutes)
 	case "panel":
 		err = cmdPanel()
+	case "peer-add":
+		if flag.NArg() < 3 {
+			err = fmt.Errorf("uso: localcommd peer-add <ip:porta> <codice>")
+			break
+		}
+		err = cmdPeerAdd(flag.Arg(1), flag.Arg(2))
+	case "peer-remove":
+		if flag.NArg() < 2 {
+			err = fmt.Errorf("uso: localcommd peer-remove <id>")
+			break
+		}
+		err = cmdPeerRemove(flag.Arg(1))
 	case "version":
 		fmt.Println("localcommd", version)
 	default:
@@ -97,6 +110,8 @@ Uso:
   localcommd forget ID                         rimuove un dispositivo accoppiato
   localcommd bt-pair [minuti]                  rende il PC visibile via Bluetooth
   localcommd panel                             apre il pannello di controllo
+  localcommd peer-add IP:PORTA CODICE          associa un altro PC (PC↔PC)
+  localcommd peer-remove ID                    rimuove un PC associato
   localcommd version
 
 Variabili d'ambiente lette dal demone:
@@ -146,29 +161,46 @@ func runDaemon(cfgPath string, debug bool) error {
 
 	recent := newRecentStore(10 * time.Second)
 
-	srv := server.New(server.Options{
+	var srv *server.Server
+	var peerMgr *peerlink.Manager
+
+	applyRemote := func(c clip.Clip, origin string, forwardToPeers bool) {
+		recent.add(c.Hash())
+		if cfg.IsPaused() {
+			return
+		}
+		ctx, cancel := clip.SetTimeout(context.Background())
+		defer cancel()
+		if err := res.Provider.Set(ctx, c); err != nil {
+			logger.Printf("applica clip da %s: %v", origin, err)
+			return
+		}
+		if forwardToPeers && srv != nil {
+			srv.Broadcast(c, "")
+		}
+		logger.Printf("clip da %s applicato (%s, %d byte)", origin, c.Kind, c.Size())
+	}
+
+	peerMgr = peerlink.NewManager(cfg, cfg.DeviceID, cfg.Name, func(c clip.Clip, origin string) {
+		applyRemote(c, origin, true)
+	}, logger)
+
+	srv = server.New(server.Options{
 		Config:    cfg,
 		Ident:     ident,
 		Save:      cfg.Save,
 		Log:       logger,
 		BTAddress: btAddress,
 		OnClip: func(c clip.Clip, origin string) {
-			recent.add(c.Hash())
-			if cfg.IsPaused() {
-				return
-			}
-			ctx, cancel := clip.SetTimeout(context.Background())
-			defer cancel()
-			if err := res.Provider.Set(ctx, c); err != nil {
-				logger.Printf("applica clip da %s: %v", origin, err)
-				return
-			}
-			logger.Printf("clip da %s applicato (%s, %d byte)", origin, c.Kind, c.Size())
+			applyRemote(c, origin, false)
+			peerMgr.Send(c)
 		},
 	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	peerMgr.Start(ctx)
 
 	// Stop the provider when the context is cancelled.
 	go func() {
@@ -187,6 +219,7 @@ func runDaemon(cfgPath string, debug bool) error {
 		recent.add(h)
 		logger.Printf("clip locale (%s, %d byte)", c.Kind, c.Size())
 		srv.Broadcast(c, "")
+		peerMgr.Send(c)
 	}); err != nil {
 		return err
 	}
@@ -229,7 +262,7 @@ func runDaemon(cfgPath string, debug bool) error {
 			return code, until, nil
 		},
 		Status: func() any {
-			return buildStatus(cfg, ident, res.Backend, srv)
+			return buildStatus(cfg, ident, res.Backend, srv, peerMgr.Online())
 		},
 		Pause: func(paused bool) error {
 			cfg.SetPaused(paused)
@@ -245,6 +278,15 @@ func runDaemon(cfgPath string, debug bool) error {
 		BTPair: func(minutes int) error {
 			return bt.MakeDiscoverable(minutes)
 		},
+		PeerAdd: func(addr, code string) (any, error) {
+			return peerMgr.AddByPairing(addr, code)
+		},
+		PeerRemove: func(id string) error {
+			if !peerMgr.Remove(id) {
+				return fmt.Errorf("peer %s non trovato", id)
+			}
+			return cfg.Save()
+		},
 	}
 	go func() {
 		if err := control.Listen(ctx, controlSocketPath(), ctl, logger); err != nil && ctx.Err() == nil {
@@ -254,7 +296,7 @@ func runDaemon(cfgPath string, debug bool) error {
 
 	_ = os.MkdirAll(config.RuntimeDir(), 0o700)
 	panelServer, panelErr := panel.Start(panel.Actions{
-		Status: func() any { return buildStatus(cfg, ident, res.Backend, srv) },
+		Status: func() any { return buildStatus(cfg, ident, res.Backend, srv, peerMgr.Online()) },
 		Pair: func(minutes int) (string, time.Time, error) {
 			code, until := srv.StartPairing(time.Duration(minutes) * time.Minute)
 			return code, until, nil
@@ -327,22 +369,32 @@ func cmdStatus() error {
 	fmt.Printf("  sync:         %s\n", state)
 	if len(st.Peers) == 0 {
 		fmt.Println("  dispositivi:  nessuno accoppiato")
-		return nil
+	} else {
+		fmt.Println("  dispositivi:")
+		for _, p := range st.Peers {
+			state := "offline"
+			if p.Online {
+				switch p.Transport {
+				case "bt":
+					state = "online · Bluetooth"
+				case "lan":
+					state = "online · Wi-Fi"
+				default:
+					state = "online"
+				}
+			}
+			fmt.Printf("    - %s (%s) %s\n", p.Name, p.ID, state)
+		}
 	}
-	fmt.Println("  dispositivi:")
-	for _, p := range st.Peers {
-		state := "offline"
-		if p.Online {
-			switch p.Transport {
-			case "bt":
-				state = "online · Bluetooth"
-			case "lan":
-				state = "online · Wi-Fi"
-			default:
+	if len(st.PCPeers) > 0 {
+		fmt.Println("  PC:")
+		for _, p := range st.PCPeers {
+			state := "offline"
+			if p.Online {
 				state = "online"
 			}
+			fmt.Printf("    - %s (%s) %s · %s\n", p.Name, p.ID, state, p.Addr)
 		}
-		fmt.Printf("    - %s (%s) %s\n", p.Name, p.ID, state)
 	}
 	return nil
 }
@@ -393,13 +445,30 @@ func cmdPanel() error {
 	return nil
 }
 
+func cmdPeerAdd(addr, code string) error {
+	resp, err := control.Do(controlSocketPath(), control.Request{Cmd: "peer-add", Addr: addr, Code: code})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("PC associato: %s\n", strings.TrimSpace(string(resp.Data)))
+	return nil
+}
+
+func cmdPeerRemove(id string) error {
+	if _, err := control.Do(controlSocketPath(), control.Request{Cmd: "peer-remove", ID: id}); err != nil {
+		return err
+	}
+	fmt.Printf("PC %s rimosso\n", id)
+	return nil
+}
+
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
 
 type statusData = control.Status
 
-func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, srv *server.Server) control.Status {
+func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, srv *server.Server, pcOnline map[string]bool) control.Status {
 	online := srv.OnlinePeers()
 	st := control.Status{
 		DeviceID:    cfg.DeviceID,
@@ -417,6 +486,14 @@ func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, s
 			Online:    isOnline,
 			Transport: transport,
 			LastAddr:  p.LastAddr,
+		})
+	}
+	for _, p := range cfg.SnapshotPCPeers() {
+		st.PCPeers = append(st.PCPeers, control.PCPeerStatus{
+			ID:     p.ID,
+			Name:   p.Name,
+			Addr:   p.Addr,
+			Online: pcOnline[p.ID],
 		})
 	}
 	return st

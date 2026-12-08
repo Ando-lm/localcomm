@@ -6,7 +6,7 @@ import java.io.IOException
 /** Application level authentication, shared by every transport. */
 object Handshake {
 
-    data class Welcome(val serverName: String, val btAddress: String)
+    data class Welcome(val serverName: String, val btAddress: String, val serverId: String)
 
     fun hello(transport: Transport, deviceId: String, secretB64: String): Welcome {
         val secret = Crypto.decode(secretB64)
@@ -29,6 +29,7 @@ object Handshake {
         return Welcome(
             serverName = response.optString("server_name"),
             btAddress = response.optString("bt_addr"),
+            serverId = response.optString("server_id"),
         )
     }
 }

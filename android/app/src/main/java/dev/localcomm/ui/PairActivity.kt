@@ -15,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import dev.localcomm.Config
+import dev.localcomm.Profile
 import dev.localcomm.discovery.Discovery
 import dev.localcomm.proto.Client
 import dev.localcomm.service.SyncService
@@ -222,14 +223,22 @@ class PairActivity : Activity() {
     }
 
     private fun onPaired(host: String, port: Int, result: Client.PairResult) {
-        config.serverAddr = "$host:$port"
-        config.serverName = result.serverName.ifEmpty { host }
-        config.serverFp = result.fingerprint
-        config.secret = result.secret
-        config.btAddr = result.btAddress
+        val id = result.serverId.ifEmpty { "$host:$port" }
+        config.upsertProfile(
+            Profile(
+                id = id,
+                name = result.serverName.ifEmpty { host },
+                addr = "$host:$port",
+                fingerprint = result.fingerprint,
+                secret = result.secret,
+                btAddr = result.btAddress,
+                lastUsed = System.currentTimeMillis(),
+            ),
+        )
+        config.preferredId = id
         config.paused = false
         SyncService.start(this)
-        Toast.makeText(this, "Accoppiato con ${config.serverName}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Accoppiato con ${result.serverName.ifEmpty { host }}", Toast.LENGTH_SHORT).show()
         finish()
     }
 

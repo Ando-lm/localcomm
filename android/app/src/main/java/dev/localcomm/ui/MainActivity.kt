@@ -17,6 +17,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import dev.localcomm.Config
+import dev.localcomm.Profile
 import dev.localcomm.process.ClipboardSendActivity
 import dev.localcomm.service.LauncherIcon
 import dev.localcomm.service.StatusAssets
@@ -32,10 +33,8 @@ class MainActivity : Activity() {
     private lateinit var statusTitle: TextView
     private lateinit var statusDetail: TextView
     private lateinit var lastClip: TextView
-    private lateinit var serverName: TextView
-    private lateinit var serverAddress: TextView
     private lateinit var syncSwitch: PillSwitch
-    private lateinit var forgetButton: android.widget.Button
+    private lateinit var peerList: LinearLayout
     private lateinit var pairButton: android.widget.Button
 
     private val listener: () -> Unit = { runOnUiThread { refresh() } }
@@ -190,25 +189,20 @@ class MainActivity : Activity() {
 
         sync.addView(Ui.spacing(this, 10))
         val bondButton = Ui.button(this, "Associa Bluetooth")
-        bondButton.setOnClickListener { bondBluetooth() }
+        bondButton.setOnClickListener {
+            bondBluetooth(config.profile(config.preferredId) ?: config.profiles().firstOrNull())
+        }
         sync.addView(bondButton)
         root.addView(sync)
 
         root.addView(Ui.spacing(this, 16))
 
-        // Paired device
+        // Paired desktops
         val device = Ui.card(this)
         device.addView(Ui.label(this, "COMPUTER", 11f, Ui.MUTED, bold = true))
         device.addView(Ui.spacing(this, 10))
-        serverName = Ui.label(this, "Nessuno", 17f, Ui.TEXT, bold = true)
-        serverAddress = Ui.label(this, "—", 13f, Ui.MUTED)
-        device.addView(serverName)
-        device.addView(Ui.spacing(this, 4))
-        device.addView(serverAddress)
-        device.addView(Ui.spacing(this, 16))
-        forgetButton = Ui.button(this, "Dimentica questo computer")
-        forgetButton.setOnClickListener { confirmForget() }
-        device.addView(forgetButton)
+        peerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        device.addView(peerList)
         root.addView(device)
 
         root.addView(Ui.spacing(this, 16))
@@ -272,7 +266,9 @@ class MainActivity : Activity() {
             SyncState.Status.OFF -> "Non connesso"
         }
         statusDetail.text = if (config.paired) {
-            "Computer: ${config.serverName.ifEmpty { config.serverAddr }}"
+            val active = config.profile(config.activeId) ?: config.profile(config.preferredId)
+            val count = config.profiles().size
+            "Computer: ${active?.name ?: "—"}${if (count > 1) " · $count accoppiati" else ""}"
         } else {
             "Nessun computer accoppiato"
         }
@@ -281,26 +277,109 @@ class MainActivity : Activity() {
             status == SyncState.Status.ERROR && SyncState.lastError.isNotEmpty() -> SyncState.lastError
             else -> "Nessun clip recente"
         }
-        serverName.text = if (config.paired) config.serverName.ifEmpty { "Computer" } else "Nessuno"
-        serverAddress.text = if (config.paired) config.serverAddr else "—"
         syncSwitch.checked = !config.paused
-        forgetButton.isEnabled = config.paired
-        forgetButton.alpha = if (config.paired) 1f else 0.4f
         pairButton.text = if (config.paired) "Accoppia un altro computer" else "Accoppia un computer"
         if (config.launcherIcon) {
             LauncherIcon.applyState(this, StatusAssets.visualState())
         }
+        rebuildPeers()
     }
 
-    private fun confirmForget() {
+    private fun rebuildPeers() {
+        peerList.removeAllViews()
+        val profiles = config.profiles()
+        if (profiles.isEmpty()) {
+            peerList.addView(Ui.label(this, "Nessun computer accoppiato", 14f, Ui.MUTED))
+            return
+        }
+        val connected = SyncState.status == SyncState.Status.CONNECTED
+        val activeId = config.activeId
+        for (profile in profiles) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.rounded(
+                    this@MainActivity,
+                    Ui.CARD_ALT,
+                    14,
+                    1,
+                    android.graphics.Color.parseColor("#2A2F3A"),
+                )
+                setPadding(
+                    Ui.dp(this@MainActivity, 14),
+                    Ui.dp(this@MainActivity, 12),
+                    Ui.dp(this@MainActivity, 14),
+                    Ui.dp(this@MainActivity, 12),
+                )
+            }
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val name = Ui.label(this, profile.name, 16f, Ui.TEXT, bold = true)
+            val preferred = profile.id == config.preferredId
+            val star = Ui.label(
+                this,
+                if (preferred) "★" else "☆",
+                22f,
+                if (preferred) Ui.ACCENT else Ui.MUTED,
+            )
+            star.setPadding(Ui.dp(this, 8), 0, 0, 0)
+            star.setOnClickListener {
+                config.preferredId = profile.id
+                SyncService.reconnect(this)
+                refresh()
+            }
+            header.addView(name, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            header.addView(star)
+            row.addView(header)
+
+            val state = when {
+                connected && activeId == profile.id ->
+                    "Connesso · ${if (SyncState.transport == "bt") "Bluetooth" else "Wi-Fi"}"
+                else -> "offline"
+            }
+            row.addView(Ui.label(this, "${profile.addr} · $state", 12f, Ui.MUTED))
+
+            val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val use = Ui.button(this, "Usa")
+            use.setOnClickListener {
+                config.preferredId = profile.id
+                SyncService.reconnect(this)
+                refresh()
+            }
+            val bond = Ui.button(this, "Bluetooth")
+            bond.setOnClickListener { bondBluetooth(profile) }
+            val remove = Ui.button(this, "Dimentica")
+            remove.setOnClickListener { confirmForget(profile) }
+            buttons.addView(use, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            buttons.addView(View(this), LinearLayout.LayoutParams(Ui.dp(this, 6), 1))
+            buttons.addView(bond, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            buttons.addView(View(this), LinearLayout.LayoutParams(Ui.dp(this, 6), 1))
+            buttons.addView(remove, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(buttons)
+
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            params.bottomMargin = Ui.dp(this, 8)
+            peerList.addView(row, params)
+        }
+    }
+
+    private fun confirmForget(profile: Profile) {
         AlertDialog.Builder(this)
-            .setTitle("Dimenticare il computer?")
+            .setTitle("Dimenticare ${profile.name}?")
             .setMessage("Dovrai inserire un nuovo codice di accoppiamento per riconnetterti.")
             .setNegativeButton("Annulla", null)
             .setPositiveButton("Dimentica") { _, _ ->
-                config.forget()
-                SyncService.stopService(this)
-                SyncState.reset()
+                config.removeProfile(profile.id)
+                if (config.profiles().isEmpty()) {
+                    SyncService.stopService(this)
+                    SyncState.reset()
+                } else {
+                    SyncService.reconnect(this)
+                }
                 refresh()
             }
             .show()
@@ -313,8 +392,10 @@ class MainActivity : Activity() {
         runCatching { startActivity(intent) }
     }
 
-    private fun bondBluetooth() {
-        if (config.btAddr.isEmpty()) {
+    private fun bondBluetooth(profile: Profile? = null) {
+        val target = profile ?: config.profile(config.preferredId) ?: config.profiles().firstOrNull()
+        val address = target?.btAddr.orEmpty()
+        if (address.isEmpty()) {
             toast("Connettiti prima via Wi-Fi per ricevere l'indirizzo Bluetooth")
             return
         }
@@ -331,7 +412,7 @@ class MainActivity : Activity() {
             toast("Attiva il Bluetooth")
             return
         }
-        val device = adapter.getRemoteDevice(config.btAddr)
+        val device = adapter.getRemoteDevice(address)
         when (device.bondState) {
             BluetoothDevice.BOND_BONDED -> toast("Già associato")
             BluetoothDevice.BOND_BONDING -> toast("Associazione in corso…")
@@ -346,7 +427,8 @@ class MainActivity : Activity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
-    private fun requestRuntimePermissions() {        val missing = mutableListOf<String>()
+    private fun requestRuntimePermissions() {
+        val missing = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
