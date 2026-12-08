@@ -22,11 +22,11 @@ static void *lc_reader(void *arg) {
         while (off < (size_t)n) {
             UInt16 chunk = (n - off) > 1000 ? 1000 : (UInt16)(n - off);
             IOReturn r = [c.channel writeSync:(void *)(buf + off) length:chunk];
-            if (r != kIOReturnSuccess) { [c.channel close]; return NULL; }
+            if (r != kIOReturnSuccess) { [c.channel closeChannel]; return NULL; }
             off += chunk;
         }
     }
-    [c.channel close];
+    [c.channel closeChannel];
     return NULL;
 }
 
