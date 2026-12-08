@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -58,6 +59,12 @@ func main() {
 		fatal(logger, "identità TLS: %v", err)
 	}
 
+	btAddress, btServe, err := startDesktopBT(logger)
+	if err != nil {
+		logger.Printf("bluetooth: %v", err)
+		btAddress, btServe = "", nil
+	}
+
 	provider, err := newClipboardProvider(cfg)
 	if err != nil {
 		fatal(logger, "clipboard: %v", err)
@@ -98,11 +105,12 @@ func main() {
 	}, logger)
 
 	srv = server.New(server.Options{
-		Config:   cfg,
-		Ident:    ident,
-		Save:     cfg.Save,
-		Log:      logger,
-		Platform: runtime.GOOS,
+		Config:    cfg,
+		Ident:     ident,
+		Save:      cfg.Save,
+		Log:       logger,
+		Platform:  runtime.GOOS,
+		BTAddress: btAddress,
 		OnClip: func(c clip.Clip, origin, id string) {
 			seenClip.add(id)
 			applyRemote(c, origin, id, false)
@@ -113,6 +121,10 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	peerMgr.Start(ctx)
+
+	if btServe != nil {
+		btServe(ctx, func(conn net.Conn) { srv.Accept(conn, "bt") })
+	}
 
 	if err := provider.Start(ctx, func(c clip.Clip) {
 		if cfg.IsPaused() {
@@ -144,6 +156,7 @@ func main() {
 		"name=" + cfg.Name,
 		"fp=" + ident.Fingerprint,
 		"os=" + runtime.GOOS,
+		"bt=" + btAddress,
 		"v=1",
 	}
 	mdns, err := zeroconf.Register("localcomm-"+cfg.DeviceID, "_localcomm._tcp", "local.", cfg.Port, txt, nil)
