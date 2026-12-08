@@ -96,6 +96,9 @@ class SyncService : Service() {
         serverThread = null
         SyncState.removeListener(stateListener)
         SyncState.reset()
+        if (::cfg.isInitialized && cfg.launcherIcon && cfg.paired) {
+            LauncherIcon.applyState(this, StatusAssets.ERROR)
+        }
         sender.shutdownNow()
         super.onDestroy()
     }
