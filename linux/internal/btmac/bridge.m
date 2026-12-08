@@ -116,10 +116,6 @@ int lcbt_start(const char *name, int *channelOut) {
             @"0001": seqEl(@[ uuidEl(0x1101) ]),
             @"0004": seqEl(@[ seqEl(@[ uuidEl(0x0100) ]),
                               seqEl(@[ uuidEl(0x0003), uint8El(channel) ]) ]),
-            @"0005": seqEl(@[ uuidEl(0x1002) ]),
-            @"0006": seqEl(@[ uint16El(0x656E), uint16El(0x006A), uint16El(0x0100) ]),
-            @"0009": seqEl(@[ seqEl(@[ uuidEl(0x1101), uint16El(0x0102) ]) ]),
-            @"0100": el(4, @{@"DataElementValue": serviceName}),
         };
         IOBluetoothSDPServiceRecord *record = [IOBluetoothSDPServiceRecord publishedServiceRecordWithDictionary:dict];
         if (!record) return -1;
