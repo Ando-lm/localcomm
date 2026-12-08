@@ -46,6 +46,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Ui.BG
         setContentView(buildRoot())
         requestRuntimePermissions()
+        LauncherIcon.reset(this)
         if (config.paired) runCatching { SyncService.start(this) }
         refresh()
     }
@@ -113,7 +114,7 @@ class MainActivity : Activity() {
         root.addView(actions)
 
         root.addView(Ui.spacing(this, 10))
-        val sendClipboard = Ui.button(this, "Invia gli appunti a Linux")
+        val sendClipboard = Ui.button(this, "Invia gli appunti")
         sendClipboard.setOnClickListener {
             startActivity(Intent(this, ClipboardSendActivity::class.java))
         }
@@ -141,29 +142,6 @@ class MainActivity : Activity() {
         syncRow.addView(syncSwitch)
         sync.addView(syncRow)
 
-        sync.addView(Ui.spacing(this, 16))
-        val iconRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val iconText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        iconText.addView(Ui.label(this, "Icona in base allo stato", 15f, Ui.TEXT, bold = true))
-        iconText.addView(Ui.spacing(this, 4))
-        iconText.addView(Ui.label(this, "Verde Wi-Fi, blu Bluetooth, grigia offline, X rossa errore.", 12f, Ui.MUTED))
-        val iconSwitch = PillSwitch(this).apply {
-            checked = config.launcherIcon
-            onCheckedChange = { checked ->
-                config.launcherIcon = checked
-                if (checked) {
-                    LauncherIcon.applyState(this@MainActivity, StatusAssets.visualState())
-                } else {
-                    LauncherIcon.reset(this@MainActivity)
-                }
-            }
-        }
-        iconRow.addView(iconText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        iconRow.addView(iconSwitch)
-        sync.addView(iconRow)
 
         sync.addView(Ui.spacing(this, 16))
         val btRow = LinearLayout(this).apply {
@@ -279,9 +257,6 @@ class MainActivity : Activity() {
         }
         syncSwitch.checked = !config.paused
         pairButton.text = if (config.paired) "Accoppia un altro computer" else "Accoppia un computer"
-        if (config.launcherIcon) {
-            LauncherIcon.applyState(this, StatusAssets.visualState())
-        }
         rebuildPeers()
     }
 

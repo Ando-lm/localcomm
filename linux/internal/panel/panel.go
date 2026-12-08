@@ -335,7 +335,7 @@ const TEXTS = {
     use: "usa", noDevices: "Nessun dispositivo accoppiato.", noPcs: "Nessun PC collegato.",
     none: "Nessun dispositivo collegato", pausedState: "In pausa",
     wifiOk: "Connesso · Wi-Fi", btOk: "Connesso · Bluetooth", off: "Servizio non attivo",
-    online: "online", offline: "offline", tablet: "tablet", device: "dispositivo",
+    online: "online", offline: "offline", tablet: "tablet", device: "dispositivo", forget: "Dimentica",
     computer: "Computer: ", clipboard: "clipboard: ",
     pairMsg: "Codice: {code}  (valido fino alle {until})\nSul dispositivo da accoppiare (tablet o altro PC): inserisci il codice, oppure scansiona il QR.",
     needPc: "Inserisci indirizzo e codice del PC.",
@@ -358,7 +358,7 @@ const TEXTS = {
     use: "use", noDevices: "No paired devices.", noPcs: "No connected PC.",
     none: "No device connected", pausedState: "Paused",
     wifiOk: "Connected · Wi-Fi", btOk: "Connected · Bluetooth", off: "Service not running",
-    online: "online", offline: "offline", tablet: "tablet", device: "device",
+    online: "online", offline: "offline", tablet: "tablet", device: "device", forget: "Forget",
     computer: "Computer: ", clipboard: "clipboard: ",
     pairMsg: "Code: {code}  (valid until {until})\nOn the device to pair (tablet or another PC): enter the code, or scan the QR.",
     needPc: "Enter the PC address and code.",
@@ -413,8 +413,12 @@ async function refresh() {
     document.getElementById('detail').textContent = t('computer') + (s.name || '—') + ' · ' + (s.device_id || '');
     document.getElementById('pauseBtn').textContent = s.paused ? t('resume') : t('pause');
     document.getElementById('pauseBtn').dataset.paused = s.paused ? '1' : '0';
-    renderDevices(s.peers || []);
-    renderPCs(s.pc_peers || []);
+    const devices = s.peers || [];
+    const isPC = (p) => p.platform && p.platform !== 'android';
+    renderDevices(devices.filter(p => !isPC(p)));
+    const pcs = (s.pc_peers || []).map(p => ({ ...p, fromDevice: false }));
+    for (const p of devices.filter(isPC)) pcs.push({ ...p, fromDevice: true });
+    renderPCs(pcs);
   } catch (e) {
     document.getElementById('state').textContent = t('off');
     document.getElementById('dot').className = 'dot red';
@@ -438,7 +442,7 @@ function renderDevices(peers) {
     div.querySelector('.muted').textContent = (p.online ? t('online') : t('offline')) + transport + ' · ' + kind + ' · ' + p.id;
     const b = document.createElement('button');
     b.className = 'danger';
-    b.textContent = t('forget') || (LANG === 'it' ? 'Dimentica' : 'Forget');
+    b.textContent = t('forget');
     b.onclick = () => forget(p.id, p.name);
     div.appendChild(b);
     box.appendChild(div);
@@ -453,15 +457,17 @@ function renderPCs(pcs) {
     return;
   }
   for (const p of pcs) {
+    const platform = p.platform && p.platform !== 'android' ? ' · ' + p.platform : '';
+    const where = p.fromDevice ? '' : (p.addr ? ' · ' + p.addr : '');
     const div = document.createElement('div');
     div.className = 'peer';
     div.innerHTML = '<div><strong></strong><div class="muted"></div></div>';
     div.querySelector('strong').textContent = p.name;
-    div.querySelector('.muted').textContent = (p.online ? t('online') : t('offline')) + ' · ' + p.addr + ' · ' + p.id;
+    div.querySelector('.muted').textContent = (p.online ? t('online') : t('offline')) + where + platform + ' · ' + p.id;
     const b = document.createElement('button');
     b.className = 'danger';
-    b.textContent = LANG === 'it' ? 'Dimentica' : 'Forget';
-    b.onclick = () => pcRemove(p.id, p.name);
+    b.textContent = t('forget');
+    b.onclick = () => p.fromDevice ? forget(p.id, p.name) : pcRemove(p.id, p.name);
     div.appendChild(b);
     box.appendChild(div);
   }

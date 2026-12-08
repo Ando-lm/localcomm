@@ -77,9 +77,6 @@ class SyncService : Service() {
     private val stateListener: () -> Unit = {
         main.post {
             updateNotification()
-            if (cfg.launcherIcon) {
-                LauncherIcon.applyState(this, StatusAssets.visualState())
-            }
         }
     }
 
@@ -149,9 +146,6 @@ class SyncService : Service() {
         }
         SyncState.removeListener(stateListener)
         SyncState.reset()
-        if (::cfg.isInitialized && cfg.launcherIcon && cfg.paired) {
-            LauncherIcon.applyState(this, StatusAssets.ERROR)
-        }
         sender.shutdownNow()
         super.onDestroy()
     }

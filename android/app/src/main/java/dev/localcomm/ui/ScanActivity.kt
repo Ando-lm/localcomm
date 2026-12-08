@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.ImageFormat
+import android.graphics.Matrix
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -30,6 +31,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
 
 /** Camera preview that decodes the pairing QR code shown by the panel. */
 class ScanActivity : Activity() {
@@ -42,6 +44,8 @@ class ScanActivity : Activity() {
     private var reader: ImageReader? = null
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
+    private var previewSize = Size(1280, 720)
+    private var sensorOrientation = 90
 
     private val finished = AtomicBoolean(false)
     private val qrReader = QRCodeReader()
@@ -102,7 +106,7 @@ class ScanActivity : Activity() {
         setContentView(root)
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = openCamera()
-            override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+            override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = configureTransform()
             override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture) = true
             override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
         }
@@ -145,11 +149,13 @@ class ScanActivity : Activity() {
 
     private fun startSession(device: CameraDevice, characteristics: CameraCharacteristics) {
         val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return
-        val previewSize = chooseSize(map.getOutputSizes(android.graphics.SurfaceTexture::class.java), 1280, 720)
+        previewSize = chooseSize(map.getOutputSizes(android.graphics.SurfaceTexture::class.java), 1280, 720)
         val analyzeSize = chooseSize(map.getOutputSizes(ImageFormat.YUV_420_888), 1280, 720)
+        sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
 
         textureView.surfaceTexture?.setDefaultBufferSize(previewSize.width, previewSize.height)
         val surface: Surface = Surface(textureView.surfaceTexture)
+        configureTransform()
 
         reader = ImageReader.newInstance(analyzeSize.width, analyzeSize.height, ImageFormat.YUV_420_888, 3).apply {
             setOnImageAvailableListener({ r -> onFrame(r.acquireLatestImage()) }, handler)
@@ -214,6 +220,38 @@ class ScanActivity : Activity() {
         } finally {
             image.close()
         }
+    }
+
+    /**
+     * Rotates and crops the camera buffer so the preview is upright in the
+     * current orientation (portrait and landscape), instead of being rotated
+     * or stretched.
+     */
+    private fun configureTransform() {
+        val viewW = textureView.width.toFloat()
+        val viewH = textureView.height.toFloat()
+        if (viewW <= 0f || viewH <= 0f || !textureView.isAvailable) return
+
+        val display = windowManager.defaultDisplay
+        val displayDegrees = when (display.rotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        val relative = (sensorOrientation - displayDegrees + 360) % 360
+        val bufW = previewSize.width.toFloat()
+        val bufH = previewSize.height.toFloat()
+        val rotatedW = if (relative % 180 == 90) bufH else bufW
+        val rotatedH = if (relative % 180 == 90) bufW else bufH
+        val scale = max(viewW / rotatedW, viewH / rotatedH)
+
+        val matrix = Matrix()
+        matrix.postTranslate(-bufW / 2f, -bufH / 2f)
+        matrix.postRotate(relative.toFloat())
+        matrix.postScale(scale, scale)
+        matrix.postTranslate(viewW / 2f, viewH / 2f)
+        textureView.setTransform(matrix)
     }
 
     private fun chooseSize(sizes: Array<Size>?, targetW: Int, targetH: Int): Size {
