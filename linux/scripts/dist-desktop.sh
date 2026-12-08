@@ -100,9 +100,19 @@ if [ "$(uname -s)" = "Darwin" ]; then
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Localcomm usa la rete locale per trovare e collegare i tuoi PC e il tablet.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_localcomm._tcp</string>
+  </array>
 </dict>
 </plist>
 PLIST
+    # Ad-hoc signature: needed for a stable identity in the macOS privacy
+    # prompts (Local Network / notifications). A Developer ID is still needed
+    # for distribution outside your own Mac.
+    codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
     pack "$DIST/localcomm-desktop-$VERSION-macos-arm64.zip" "Localcomm.app"
     sha "$DIST/localcomm-desktop-$VERSION-macos-arm64.zip"
 
