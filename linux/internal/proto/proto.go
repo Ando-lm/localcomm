@@ -39,6 +39,7 @@ type Message struct {
 	ServerID    string `json:"server_id,omitempty"`
 	ServerName  string `json:"server_name,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
+	BTAddress   string `json:"bt_addr,omitempty"`
 	OK          bool   `json:"ok,omitempty"`
 
 	// Clipboard

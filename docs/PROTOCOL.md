@@ -5,13 +5,28 @@ every Android device connects to it and clips are fanned out to the others.
 
 ## Transport
 
-- **TCP + TLS 1.3** only, default port `45870`.
+### LAN (default)
+
+- **TCP + TLS 1.3**, default port `45870`.
 - The daemon generates a self-signed **ECDSA P-256** certificate on first run
   (`~/.config/localcomm/identity/`). ECDSA is used instead of Ed25519 because
   Android's BoringSSL rejects Ed25519 server certificates in the TLS handshake.
 - The client **pins the SHA-256 fingerprint** of the certificate:
   - learned at pairing, from the TLS session itself;
   - verified on every later connection.
+
+### Bluetooth
+
+- **RFCOMM/SPP**, standard UUID `00001101-0000-1000-8000-00805F9B34FB`.
+- The same 4-byte length prefixed JSON frames are used; the application level
+  handshake (`hello` with HMAC-SHA256) is identical.
+- The daemon registers the SPP profile with BlueZ and exposes the adapter for
+  pairing on demand (`localcommd bt-pair`); a built-in BlueZ agent accepts the
+  OS pairing. Clip access still requires the Localcomm shared secret.
+- The RFCOMM link itself is encrypted by the OS when the two devices are
+  bonded.
+- The client learns the desktop Bluetooth address from the `paired`/`welcome`
+  messages (`bt_addr`) and falls back to it when the LAN is unavailable.
 - Frames are **4-byte big-endian length + UTF-8 JSON**, maximum 32 MiB.
 
 ## Pairing

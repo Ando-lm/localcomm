@@ -25,6 +25,7 @@ class Client private constructor(
         val secret: String,
         val serverId: String,
         val serverName: String,
+        val btAddress: String,
         val fingerprint: String,
     )
 
@@ -70,6 +71,7 @@ class Client private constructor(
             secret = Crypto.encode(secret),
             serverId = response.optString("server_id"),
             serverName = response.optString("server_name"),
+            btAddress = response.optString("bt_addr"),
             fingerprint = fingerprint,
         )
     }

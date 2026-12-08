@@ -37,12 +37,12 @@ account e senza aprire l'app ogni volta.
 | Sync testo e immagini L→A | ✅ |
 | A→L: azione **Invia appunti** (senza Shizuku) | ✅ |
 | A→L: PROCESS_TEXT / share | ✅ |
+| Fallback Bluetooth (RFCOMM/SPP) | ✅ |
 | Pairing con codice + TLS pinnato | ✅ |
 | mDNS multi-dispositivo | ✅ |
 | Icona di stato nel tray (SNI) | ✅ |
 | Notifica e icona launcher colorate su Android | ✅ |
 | Shizuku (A→L automatico) | 🔜 fase 3 |
-| Fallback Bluetooth | 🔜 fase 5 |
 
 ## Screenshot
 
@@ -181,6 +181,37 @@ L'impostazione che conta davvero su HONOR/MagicOS è **Avvio automatico**: se il
 sistema force-stoppa l'app, solo aprirla (o toccare "Invia appunti") la
 riavvia. Non serve togliere l'ottimizzazione batteria.
 
+## Bluetooth
+
+Quando il Wi-Fi non c'è, Localcomm usa il Bluetooth (RFCOMM/SPP) con lo stesso
+protocollo e lo stesso handshake HMAC del Wi-Fi. L'icona diventa **blu**.
+
+Serve un'associazione Bluetooth di sistema, **una sola volta**:
+
+1. Sul PC: tasto destro sull'icona del tray → **Associa via Bluetooth…**
+   (oppure `localcommd bt-pair`). Il PC diventa visibile per 5 minuti e
+   accetta automaticamente l'associazione.
+2. Sul tablet: **Impostazioni → Bluetooth → Abbina nuovo dispositivo →
+   CachyOS-QB8**.
+3. Da quel momento il fallback è automatico: Wi-Fi preferito, Bluetooth se il
+   Wi-Fi manca. Quando il Wi-Fi torna, l'app passa di nuovo a Wi-Fi da sola.
+
+Il pairing Bluetooth è accettato dall'agent integrato nel demone; l'accesso ai
+clip resta protetto dal segreto condiviso Localcomm (HMAC), quindi associare un
+dispositivo non basta per leggere gli appunti. Il link è cifrato dal sistema
+quando i dispositivi sono associati.
+
+## Disaccoppiare un dispositivo
+
+Lato Linux:
+
+- **tray**: tasto destro sull'icona → **Dimentica &lt;nome&gt;**;
+- **CLI**: `localcommd forget <id>` (l'id si vede in `localcommd status`).
+
+La rimozione chiude subito la connessione e cancella il segreto condiviso.
+Se vuoi rimuovere anche l'associazione Bluetooth di sistema, usa le
+impostazioni Bluetooth del desktop.
+
 ## Comandi
 
 ```
@@ -189,6 +220,7 @@ localcommd pair [minuti]    apre una finestra di accoppiamento (default 2)
 localcommd status           stato, backend clipboard, dispositivi online
 localcommd pause | resume   sospende o riattiva la sincronizzazione
 localcommd forget ID        rimuove un dispositivo accoppiato
+localcommd bt-pair [minuti] rende il PC visibile via Bluetooth
 ```
 
 ## Configurazione
@@ -230,11 +262,12 @@ Dettagli in [docs/PROTOCOL.md](docs/PROTOCOL.md).
   diventerà automatico.
 - **HONOR Photos** non copia le foto nel clipboard di sistema: usa lo share
   sheet. Vedi [docs/MAGICOS-NOTES.md](docs/MAGICOS-NOTES.md).
-- MagicOS/HyperOS/One UI chiudono i servizi in background: disattiva
-  l'ottimizzazione batteria e abilita l'avvio automatico.
+- MagicOS/HyperOS/One UI chiudono i servizi in background: abilita
+  l'**avvio automatico**; l'ottimizzazione batteria può restare attiva (al
+  risveglio l'app si ricollega e riceve l'ultimo clip).
 - Il clipboard non viene sincronizzato a dispositivo bloccato (limite Android).
-- Il fallback Bluetooth non è ancora implementato: al momento serve la stessa
-  rete locale.
+- Il fallback Bluetooth richiede l'associazione di sistema una tantum; con
+  alcuni adattatori/ROM SPP può non essere disponibile.
 - L'icona del launcher può richiedere qualche secondo per aggiornarsi su alcuni
   launcher OEM.
 

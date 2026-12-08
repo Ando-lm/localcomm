@@ -15,11 +15,12 @@ import (
 
 // Options configures a Server.
 type Options struct {
-	Config *config.Config
-	Ident  *identity.Identity
-	OnClip func(clip.Clip, string) // apply a clip received from a peer
-	Save   func() error
-	Log    *log.Logger
+	Config    *config.Config
+	Ident     *identity.Identity
+	OnClip    func(clip.Clip, string) // apply a clip received from a peer
+	Save      func() error
+	Log       *log.Logger
+	BTAddress string
 }
 
 // Server is the TLS hub. Every Android device connects to it and clips are
@@ -30,6 +31,8 @@ type Server struct {
 	onClip func(clip.Clip, string)
 	save   func() error
 	log    *log.Logger
+
+	btAddress string
 
 	mu    sync.RWMutex
 	peers map[string]*peer
@@ -55,13 +58,14 @@ func New(opts Options) *Server {
 		opts.Log = log.Default()
 	}
 	return &Server{
-		cfg:    opts.Config,
-		ident:  opts.Ident,
-		onClip: opts.OnClip,
-		save:   opts.Save,
-		log:    opts.Log,
-		peers:  make(map[string]*peer),
-		seen:   newSeenSet(1024),
+		cfg:       opts.Config,
+		ident:     opts.Ident,
+		onClip:    opts.OnClip,
+		save:      opts.Save,
+		log:       opts.Log,
+		btAddress: opts.BTAddress,
+		peers:     make(map[string]*peer),
+		seen:      newSeenSet(1024),
 	}
 }
 
@@ -94,7 +98,7 @@ func (s *Server) Serve(ctxDone <-chan struct{}) error {
 			}
 			return err
 		}
-		go s.handle(conn)
+		go s.handle(conn, "lan")
 	}
 }
 
@@ -136,7 +140,12 @@ func (s *Server) fanout(m proto.Message, exclude, excludeOrigin string) {
 	}
 }
 
-func (s *Server) handle(conn net.Conn) {
+// Accept hands an externally accepted connection (Bluetooth) to the server.
+func (s *Server) Accept(conn net.Conn, transport string) {
+	s.handle(conn, transport)
+}
+
+func (s *Server) handle(conn net.Conn, transport string) {
 	defer func() {
 		if r := recover(); r != nil {
 			s.log.Printf("panic handling connection: %v", r)
@@ -154,9 +163,9 @@ func (s *Server) handle(conn net.Conn) {
 	var p *peer
 	switch first.T {
 	case "pair":
-		p = s.handlePair(conn, first)
+		p = s.handlePair(conn, first, transport)
 	case "hello":
-		p = s.handleHello(conn, first)
+		p = s.handleHello(conn, first, transport)
 	default:
 		conn.Close()
 		return
@@ -170,7 +179,7 @@ func (s *Server) handle(conn net.Conn) {
 	p.run(s)
 }
 
-func (s *Server) handlePair(conn net.Conn, m proto.Message) *peer {
+func (s *Server) handlePair(conn net.Conn, m proto.Message, transport string) *peer {
 	if m.Proto != proto.Version {
 		reply(conn, proto.Message{T: "error", Error: "unsupported protocol version"})
 		return nil
@@ -222,16 +231,17 @@ func (s *Server) handlePair(conn net.Conn, m proto.Message) *peer {
 		ServerID:    s.cfg.DeviceID,
 		ServerName:  s.cfg.Name,
 		Fingerprint: s.ident.Fingerprint,
+		BTAddress:   s.btAddress,
 		Nonce:       nonce2,
 		Proof:       proto.PairProof(code, "server", m.DeviceID, nonce2),
 	}); err != nil {
 		return nil
 	}
 	s.log.Printf("paired new device %q (%s) from %s", m.Name, m.DeviceID, conn.RemoteAddr())
-	return newPeer(m.DeviceID, m.Name, "lan", conn)
+	return newPeer(m.DeviceID, m.Name, transport, conn)
 }
 
-func (s *Server) handleHello(conn net.Conn, m proto.Message) *peer {
+func (s *Server) handleHello(conn net.Conn, m proto.Message, transport string) *peer {
 	if m.Proto != proto.Version {
 		reply(conn, proto.Message{T: "error", Error: "unsupported protocol version"})
 		return nil
@@ -256,13 +266,14 @@ func (s *Server) handleHello(conn net.Conn, m proto.Message) *peer {
 		Proto:      proto.Version,
 		ServerID:   s.cfg.DeviceID,
 		ServerName: s.cfg.Name,
+		BTAddress:  s.btAddress,
 		Nonce:      nonce2,
 		Proof:      proto.Proof(secret, "welcome", m.DeviceID, nonce2),
 	}); err != nil {
 		return nil
 	}
 	s.cfg.TouchPeer(cp.ID, conn.RemoteAddr().String())
-	return newPeer(cp.ID, cp.Name, "lan", conn)
+	return newPeer(cp.ID, cp.Name, transport, conn)
 }
 
 func (s *Server) register(p *peer) {
@@ -374,6 +385,16 @@ func (s *Server) takePairCode(deviceID, nonce, proof string) (string, bool) {
 	s.pairCode = ""
 	s.pairUntil = time.Time{}
 	return code, true
+}
+
+// Disconnect closes the connection of a peer, if it is connected.
+func (s *Server) Disconnect(id string) {
+	s.mu.RLock()
+	p := s.peers[id]
+	s.mu.RUnlock()
+	if p != nil {
+		p.close()
+	}
 }
 
 // OnlinePeers returns a map of connected peer ids to their transport

@@ -164,12 +164,35 @@ func (a *app) rebuildMenu() {
 	items := []*tray.MenuItem{
 		{ID: 1, Label: statusLabel, Enabled: false, Visible: true},
 		{ID: 2, Label: "Accoppia dispositivo…", Enabled: up, Visible: true, OnClick: a.pair},
+		{ID: 7, Label: "Associa via Bluetooth…", Enabled: up, Visible: true, OnClick: a.btPair},
 		{ID: 3, Label: pauseLabel, Enabled: up, Visible: true, OnClick: a.togglePause},
 		{ID: 4, Label: serviceLabel, Enabled: true, Visible: true, OnClick: a.controlService},
 		{ID: 5, Separator: true, Visible: true},
-		{ID: 6, Label: "Esci", Enabled: true, Visible: true, OnClick: a.quitTray},
 	}
+	for index, peer := range st.Peers {
+		peerID := peer.ID
+		peerName := peer.Name
+		items = append(items, &tray.MenuItem{
+			ID:      int32(100 + index),
+			Label:   "Dimentica " + peerName,
+			Enabled: true,
+			Visible: true,
+			OnClick: func() { a.forget(peerID, peerName) },
+		})
+	}
+	items = append(items, &tray.MenuItem{
+		ID: 6, Label: "Esci", Enabled: true, Visible: true, OnClick: a.quitTray,
+	})
 	a.tray.SetMenu(items)
+}
+
+func (a *app) forget(id, name string) {
+	if _, err := control.Do(a.socket, control.Request{Cmd: "forget", ID: id}); err != nil {
+		a.notify("Errore", err.Error())
+		return
+	}
+	a.notify("Dispositivo rimosso", name)
+	a.refresh()
 }
 
 func (a *app) pair() {
@@ -179,6 +202,14 @@ func (a *app) pair() {
 		return
 	}
 	a.notify("Codice: "+resp.Code, "Valido fino alle "+resp.Until+" · sul tablet: Accoppia un computer")
+}
+
+func (a *app) btPair() {
+	if _, err := control.Do(a.socket, control.Request{Cmd: "bt-pair", Minutes: 5}); err != nil {
+		a.notify("Bluetooth non disponibile", err.Error())
+		return
+	}
+	a.notify("Bluetooth attivo per 5 minuti", "Sul tablet: Impostazioni → Bluetooth → Abbina CachyOS-QB8")
 }
 
 func (a *app) togglePause() {

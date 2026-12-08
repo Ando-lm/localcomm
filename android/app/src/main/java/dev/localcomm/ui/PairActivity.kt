@@ -226,6 +226,7 @@ class PairActivity : Activity() {
         config.serverName = result.serverName.ifEmpty { host }
         config.serverFp = result.fingerprint
         config.secret = result.secret
+        config.btAddr = result.btAddress
         config.paused = false
         SyncService.start(this)
         Toast.makeText(this, "Accoppiato con ${config.serverName}", Toast.LENGTH_SHORT).show()

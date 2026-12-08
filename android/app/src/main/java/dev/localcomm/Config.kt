@@ -37,6 +37,14 @@ class Config(context: Context) {
         get() = prefs.getBoolean(KEY_LAUNCHER_ICON, true)
         set(value) = prefs.edit().putBoolean(KEY_LAUNCHER_ICON, value).apply()
 
+    var btAddr: String
+        get() = prefs.getString(KEY_BT_ADDR, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_BT_ADDR, value).apply()
+
+    var useBluetooth: Boolean
+        get() = prefs.getBoolean(KEY_BT_FALLBACK, true)
+        set(value) = prefs.edit().putBoolean(KEY_BT_FALLBACK, value).apply()
+
     var deviceId: String
         get() {
             val existing = prefs.getString(KEY_DEVICE_ID, "").orEmpty()
@@ -63,6 +71,7 @@ class Config(context: Context) {
             .remove(KEY_SERVER_NAME)
             .remove(KEY_SERVER_FP)
             .remove(KEY_SECRET)
+            .remove(KEY_BT_ADDR)
             .apply()
     }
 
@@ -73,6 +82,8 @@ class Config(context: Context) {
         const val KEY_SECRET = "secret"
         const val KEY_PAUSED = "paused"
         const val KEY_LAUNCHER_ICON = "launcher_icon"
+        const val KEY_BT_ADDR = "bt_addr"
+        const val KEY_BT_FALLBACK = "bt_fallback"
         const val KEY_DEVICE_ID = "device_id"
         const val KEY_DEVICE_NAME = "device_name"
     }

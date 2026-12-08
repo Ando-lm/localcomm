@@ -27,7 +27,13 @@ Includi:
   ma per protezione completa confronta una volta il fingerprint mostrato da
   `localcommd status` con quello memorizzato dall'app.
 - **Dispositivi**: un dispositivo accoppiato può inviare e ricevere clip
-  finché il pairing non viene rimosso (`localcommd forget <id>`).
+  finché il pairing non viene rimosso (`localcommd forget <id>` o tray →
+  Dimentica).
+- **Bluetooth**: il demone registra un agent BlueZ che accetta
+  automaticamente l'associazione di sistema; l'autorizzazione vera resta
+  l'handshake HMAC con il segreto Localcomm. Il link è cifrato dal sistema
+  quando i dispositivi sono associati. Rimuovi l'associazione Bluetooth di
+  sistema per revocare anche l'accesso a livello di link.
 - **Android**: la lettura del clipboard in background è limitata dal sistema.
   La modalità Shizuku usa l'uid shell: valutane l'impatto prima di attivarla.
 - **Locale**: la configurazione e il segreto condiviso stanno in

@@ -21,6 +21,7 @@ type Handler struct {
 	Status func() any
 	Pause  func(paused bool) error
 	Forget func(id string) error
+	BTPair func(minutes int) error
 }
 
 // Request is sent by the CLI.
@@ -146,6 +147,20 @@ func serveConn(conn net.Conn, h Handler, logger *log.Logger) {
 			break
 		}
 		if err := h.Forget(req.ID); err != nil {
+			resp.Error = err.Error()
+			break
+		}
+		resp.OK = true
+	case "bt-pair":
+		if h.BTPair == nil {
+			resp.Error = "bluetooth non disponibile"
+			break
+		}
+		minutes := req.Minutes
+		if minutes <= 0 || minutes > 30 {
+			minutes = 5
+		}
+		if err := h.BTPair(minutes); err != nil {
 			resp.Error = err.Error()
 			break
 		}

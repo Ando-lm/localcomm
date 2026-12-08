@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/grandcat/zeroconf"
 
+	"localcomm/internal/bt"
 	"localcomm/internal/clip"
 	"localcomm/internal/config"
 	"localcomm/internal/control"
@@ -59,6 +61,12 @@ func main() {
 			break
 		}
 		err = cmdForget(flag.Arg(1))
+	case "bt-pair":
+		minutes := 5
+		if flag.NArg() > 1 {
+			fmt.Sscanf(flag.Arg(1), "%d", &minutes)
+		}
+		err = cmdBTPair(minutes)
 	case "version":
 		fmt.Println("localcommd", version)
 	default:
@@ -82,6 +90,7 @@ Uso:
   localcommd status                            mostra stato e dispositivi
   localcommd pause | resume                    sospende o riattiva la sincronizzazione
   localcommd forget ID                         rimuove un dispositivo accoppiato
+  localcommd bt-pair [minuti]                  rende il PC visibile via Bluetooth
   localcommd version
 
 Variabili d'ambiente lette dal demone:
@@ -109,6 +118,14 @@ func runDaemon(cfgPath string, debug bool) error {
 		return fmt.Errorf("identità TLS: %w", err)
 	}
 
+	btAddress, err := bt.AdapterAddress()
+	if err != nil {
+		logger.Printf("bluetooth non disponibile: %v", err)
+		btAddress = ""
+	} else {
+		logger.Printf("bluetooth: adattatore %s", btAddress)
+	}
+
 	res, err := clip.New(clip.Config{
 		Backend:    cfg.Clipboard,
 		PollEvery:  time.Duration(cfg.PollMS) * time.Millisecond,
@@ -124,10 +141,11 @@ func runDaemon(cfgPath string, debug bool) error {
 	recent := newRecentStore(10 * time.Second)
 
 	srv := server.New(server.Options{
-		Config: cfg,
-		Ident:  ident,
-		Save:   cfg.Save,
-		Log:    logger,
+		Config:    cfg,
+		Ident:     ident,
+		Save:      cfg.Save,
+		Log:       logger,
+		BTAddress: btAddress,
 		OnClip: func(c clip.Clip, origin string) {
 			recent.add(c.Hash())
 			if cfg.IsPaused() {
@@ -174,6 +192,17 @@ func runDaemon(cfgPath string, debug bool) error {
 		}
 	}()
 
+	if btAddress != "" {
+		profile, err := bt.Start(ctx, func(conn net.Conn) {
+			srv.Accept(conn, "bt")
+		}, logger)
+		if err != nil {
+			logger.Printf("bluetooth: %v", err)
+		} else {
+			defer profile.Close()
+		}
+	}
+
 	txt := []string{
 		"id=" + cfg.DeviceID,
 		"name=" + cfg.Name,
@@ -201,10 +230,14 @@ func runDaemon(cfgPath string, debug bool) error {
 			return cfg.Save()
 		},
 		Forget: func(id string) error {
+			srv.Disconnect(id)
 			if !cfg.RemovePeer(id) {
 				return fmt.Errorf("dispositivo %s non trovato", id)
 			}
 			return cfg.Save()
+		},
+		BTPair: func(minutes int) error {
+			return bt.MakeDiscoverable(minutes)
 		},
 	}
 	go func() {
@@ -262,11 +295,18 @@ func cmdStatus() error {
 	}
 	fmt.Println("  dispositivi:")
 	for _, p := range st.Peers {
-		online := "offline"
+		state := "offline"
 		if p.Online {
-			online = "online"
+			switch p.Transport {
+			case "bt":
+				state = "online · Bluetooth"
+			case "lan":
+				state = "online · Wi-Fi"
+			default:
+				state = "online"
+			}
 		}
-		fmt.Printf("    - %s (%s) %s\n", p.Name, p.ID, online)
+		fmt.Printf("    - %s (%s) %s\n", p.Name, p.ID, state)
 	}
 	return nil
 }
@@ -290,6 +330,16 @@ func cmdForget(id string) error {
 		return err
 	}
 	fmt.Printf("dispositivo %s rimosso\n", id)
+	return nil
+}
+
+func cmdBTPair(minutes int) error {
+	_, err := control.Do(controlSocketPath(), control.Request{Cmd: "bt-pair", Minutes: minutes})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Bluetooth visibile per %d minuti.\n", minutes)
+	fmt.Println("Sul tablet: Impostazioni -> Bluetooth -> Abbina nuovo dispositivo -> CachyOS-QB8.")
 	return nil
 }
 

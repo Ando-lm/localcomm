@@ -5,15 +5,18 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -24,8 +27,11 @@ import dev.localcomm.Config
 import dev.localcomm.R
 import dev.localcomm.clip.ClipboardWriter
 import dev.localcomm.process.ClipboardSendActivity
-import dev.localcomm.proto.Client
+import dev.localcomm.proto.BtTransport
 import dev.localcomm.proto.Crypto
+import dev.localcomm.proto.Handshake
+import dev.localcomm.proto.LanTransport
+import dev.localcomm.proto.Transport
 import dev.localcomm.ui.MainActivity
 import org.json.JSONObject
 import java.io.IOException
@@ -47,7 +53,7 @@ class SyncService : Service() {
     private val sender = Executors.newSingleThreadExecutor()
 
     @Volatile private var running = false
-    @Volatile private var client: Client? = null
+    @Volatile private var client: Transport? = null
     private var worker: Thread? = null
 
     private val pending = ArrayDeque<JSONObject>()
@@ -188,31 +194,65 @@ class SyncService : Service() {
                 sleep(1_000)
                 continue
             }
+
+            SyncState.set(SyncState.Status.CONNECTING)
+            var lastError: Throwable? = null
+            var connection: Transport? = null
+
+            // 1) Local network. Preferred because it is faster and handles images.
             val target = parseAddress(cfg.serverAddr)
-            if (target == null) {
-                SyncState.set(SyncState.Status.ERROR, error = "indirizzo del computer non valido")
-                sleep(5_000)
+            if (target != null && networkAvailable()) {
+                try {
+                    val lan = LanTransport.connect(target.first, target.second, cfg.serverFp.ifEmpty { null })
+                    lan.setReadTimeout(20_000)
+                    applyWelcome(Handshake.hello(lan, cfg.deviceId, cfg.secret))
+                    connection = lan
+                } catch (t: Throwable) {
+                    lastError = t
+                    Log.w(TAG, "lan: ${t.message}")
+                }
+            }
+
+            // 2) Bluetooth fallback.
+            if (connection == null && cfg.useBluetooth && cfg.btAddr.isNotEmpty() && bluetoothUsable()) {
+                Log.i(TAG, "bt: tentativo verso ${cfg.btAddr}")
+                try {
+                    val bt = BtTransport.connect(this, cfg.btAddr)
+                    bt.setReadTimeout(20_000)
+                    applyWelcome(Handshake.hello(bt, cfg.deviceId, cfg.secret))
+                    connection = bt
+                } catch (t: Throwable) {
+                    lastError = t
+                    Log.w(TAG, "bt: ${t.message}")
+                }
+            }
+
+            if (connection == null) {
+                SyncState.set(
+                    SyncState.Status.ERROR,
+                    error = lastError?.message ?: "computer non raggiungibile",
+                    transport = "",
+                )
+                if (running && !cfg.paused) {
+                    sleep(backoff)
+                    backoff = min(backoff * 2, 15_000)
+                }
                 continue
             }
 
-            SyncState.set(SyncState.Status.CONNECTING)
-            var connection: Client? = null
+            val active = connection
+            client = active
+            SyncState.set(SyncState.Status.CONNECTED, server = cfg.serverName, transport = active.kind)
+            backoff = 2_000
             try {
-                connection = Client.connect(target.first, target.second, cfg.serverFp.ifEmpty { null })
-                connection.setReadTimeout(20_000)
-                val name = connection.hello(cfg.deviceId, cfg.secret)
-                if (name.isNotEmpty()) cfg.serverName = name
-                client = connection
-                SyncState.set(SyncState.Status.CONNECTED, server = cfg.serverName, transport = "lan")
-                backoff = 2_000
-                flushPending(connection)
-                readLoop(connection)
+                flushPending(active)
+                readLoop(active)
             } catch (t: Throwable) {
                 Log.w(TAG, "connessione: ${t.message}")
                 SyncState.set(SyncState.Status.ERROR, error = t.message ?: t.javaClass.simpleName, transport = "")
             } finally {
                 client = null
-                runCatching { connection?.close() }
+                runCatching { active.close() }
                 if (running && !cfg.paused) {
                     sleep(backoff)
                     backoff = min(backoff * 2, 15_000)
@@ -221,7 +261,35 @@ class SyncService : Service() {
         }
     }
 
-    private fun readLoop(connection: Client) {
+    private fun applyWelcome(welcome: Handshake.Welcome) {
+        if (welcome.serverName.isNotEmpty()) cfg.serverName = welcome.serverName
+        if (welcome.btAddress.isNotEmpty()) cfg.btAddr = welcome.btAddress
+    }
+
+    private fun networkAvailable(): Boolean = runCatching {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(false)
+
+    private fun bluetoothUsable(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.i(TAG, "bt: permesso BLUETOOTH_CONNECT non concesso")
+            return false
+        }
+        val manager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return false
+        val adapter = manager.adapter ?: return false
+        if (!adapter.isEnabled) {
+            Log.i(TAG, "bt: bluetooth spento")
+            return false
+        }
+        return true
+    }
+
+    private fun readLoop(connection: Transport) {
         var lastSeen = System.currentTimeMillis()
         while (running) {
             try {
@@ -240,7 +308,7 @@ class SyncService : Service() {
         }
     }
 
-    private fun handleClip(connection: Client, message: JSONObject) {
+    private fun handleClip(connection: Transport, message: JSONObject) {
         if (message.optString("origin") == cfg.deviceId) return
 
         when (message.optString("kind")) {
@@ -332,7 +400,7 @@ class SyncService : Service() {
         }
     }
 
-    private fun flushPending(connection: Client) {
+    private fun flushPending(connection: Transport) {
         val items = synchronized(pendingLock) {
             val copy = pending.toList()
             pending.clear()

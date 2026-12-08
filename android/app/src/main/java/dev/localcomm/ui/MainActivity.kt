@@ -42,7 +42,7 @@ class MainActivity : Activity() {
         window.statusBarColor = Ui.BG
         window.navigationBarColor = Ui.BG
         setContentView(buildRoot())
-        requestNotificationPermission()
+        requestRuntimePermissions()
         runCatching { SyncService.start(this) }
         refresh()
     }
@@ -161,6 +161,28 @@ class MainActivity : Activity() {
         iconRow.addView(iconText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         iconRow.addView(iconSwitch)
         sync.addView(iconRow)
+
+        sync.addView(Ui.spacing(this, 16))
+        val btRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val btText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        btText.addView(Ui.label(this, "Bluetooth come fallback", 15f, Ui.TEXT, bold = true))
+        btText.addView(Ui.spacing(this, 4))
+        btText.addView(Ui.label(this, "Se il Wi-Fi non c'è, prova il Bluetooth.", 12f, Ui.MUTED))
+        btText.addView(Ui.spacing(this, 2))
+        btText.addView(Ui.label(this, "Serve il permesso “Dispositivi nelle vicinanze” e l'associazione una tantum.", 11f, Ui.MUTED))
+        val btSwitch = PillSwitch(this).apply {
+            checked = config.useBluetooth
+            onCheckedChange = { checked ->
+                config.useBluetooth = checked
+                SyncService.reconnect(this@MainActivity)
+            }
+        }
+        btRow.addView(btText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        btRow.addView(btSwitch)
+        sync.addView(btRow)
         root.addView(sync)
 
         root.addView(Ui.spacing(this, 16))
@@ -282,13 +304,22 @@ class MainActivity : Activity() {
         runCatching { startActivity(intent) }
     }
 
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 10)
-            }
+    private fun requestRuntimePermissions() {
+        val missing = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(android.Manifest.permission.BLUETOOTH_CONNECT)
+        }
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing.toTypedArray(), 10)
         }
     }
 }
