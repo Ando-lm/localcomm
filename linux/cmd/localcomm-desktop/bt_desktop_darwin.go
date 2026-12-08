@@ -6,16 +6,11 @@ import (
 	"context"
 	"log"
 	"net"
-
-	"localcomm/internal/btmac"
 )
 
-// startDesktopBT starts the macOS Bluetooth RFCOMM/SPP server.
-func startDesktopBT(logger *log.Logger) (string, func(context.Context, func(net.Conn)), error) {
-	address := btmac.Address()
-	return address, func(ctx context.Context, onConn func(net.Conn)) {
-		if err := btmac.Start(ctx, onConn, logger); err != nil {
-			logger.Printf("bluetooth: %v", err)
-		}
-	}, nil
+// macOS cannot publish an SPP SDP record through IOBluetooth on recent macOS
+// versions (publishedServiceRecordWithDictionary returns nil), so the desktop
+// app does not act as a Bluetooth hub there. LAN sync is unaffected.
+func startDesktopBT(*log.Logger) (string, func(context.Context, func(net.Conn)), error) {
+	return "", nil, nil
 }

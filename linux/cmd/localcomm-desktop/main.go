@@ -30,7 +30,7 @@ import (
 	"localcomm/internal/server"
 )
 
-const version = "0.2.1"
+const version = "0.2.2"
 
 func main() {
 	cfgPath := flag.String("config", config.DefaultPath(), "percorso del file di configurazione")

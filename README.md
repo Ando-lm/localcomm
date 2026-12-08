@@ -184,7 +184,7 @@ su macOS. Log: `desktop.log` nella stessa cartella.
 Per costruire i pacchetti:
 
 ```bash
-./linux/scripts/dist-desktop.sh 0.2.1
+./linux/scripts/dist-desktop.sh 0.2.2
 ```
 
 Windows viene cross-compilato ovunque; il bundle macOS e il DMG richiedono un
