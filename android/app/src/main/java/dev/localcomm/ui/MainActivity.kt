@@ -215,7 +215,7 @@ class MainActivity : Activity() {
         root.addView(hints)
 
         root.addView(Ui.spacing(this, 24))
-        root.addView(Ui.label(this, "Localcomm 0.1 · connessione diretta, nessun cloud", 12f, Ui.MUTED))
+        root.addView(Ui.label(this, "Localcomm 0.2.0 · connessione diretta, nessun cloud", 12f, Ui.MUTED))
 
         return ScrollView(this).apply {
             setBackgroundColor(Ui.BG)
