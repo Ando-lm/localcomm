@@ -61,7 +61,7 @@ account e senza aprire l'app ogni volta.
 
 ```
 Localcomm/
-├── linux/        demone Go (localcommd), icona tray (localcomm-tray), client di test (lctest)
+├── linux/        demone Go (localcommd), icona tray (localcomm-tray), app desktop, client di test (lctest)
 ├── android/      app Kotlin senza dipendenze esterne
 ├── docs/         PROTOCOL.md, PAIRING.md, MAGICOS-NOTES.md
 └── Makefile
@@ -140,6 +140,40 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 L'app non usa AndroidX né altre dipendenze: solo la piattaforma Android.
+
+### Windows e macOS (app desktop)
+
+L'app desktop è un **hub completo**: contiene demone, pannello e icona di
+notifica, quindi può accoppiarsi direttamente con tablet e altri PC.
+
+- **Windows**: scarica `localcomm-desktop-<versione>-windows-amd64.zip`,
+  estrai ed esegui `localcomm-desktop.exe`. Se SmartScreen avvisa, scegli
+  *Ulteriori informazioni → Esegui comunque*; al primo avvio consenti
+  l'accesso alla rete privata nel firewall.
+- **macOS**: scarica `localcomm-desktop-<versione>-macos-arm64.zip` e apri
+  `Localcomm.app`. L'icona compare nella barra dei menu (`LSUIElement`, niente
+  icona nel Dock). Al primo avvio macOS può chiedere di consentire le
+  connessioni in ingresso: accetta.
+
+Menu dell'icona: **Stato**, **Accoppia dispositivo…** (apre il pannello),
+**Apri pannello**, **Metti in pausa**, **Avvio automatico**, **Esci**. Il colore
+dell'icona segue lo stato (grigio = nessun dispositivo, verde = connesso).
+
+Per accoppiare un altro PC: dal pannello dell'altro PC prendi il codice e usa
+`localcommd peer-add <ip:45870> <codice>`, oppure accoppia direttamente tablet
+e PC desktop dal pannello.
+
+Dati: `%AppData%\localcomm` su Windows, `~/Library/Application Support/localcomm`
+su macOS. Log: `desktop.log` nella stessa cartella.
+
+Per costruire i pacchetti:
+
+```bash
+./linux/scripts/dist-desktop.sh 0.1.2
+```
+
+Windows viene cross-compilato ovunque; il bundle macOS richiede un host macOS
+(la tray usa cgo). La CI produce entrambi gli zip.
 
 ## Uso
 

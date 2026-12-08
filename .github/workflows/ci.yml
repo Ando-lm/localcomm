@@ -61,24 +61,19 @@ jobs:
 
   desktop-windows:
     name: Desktop (Windows)
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: linux/go.mod
           cache-dependency-path: linux/go.sum
-      - name: Build
-        working-directory: linux
-        env:
-          CGO_ENABLED: "0"
-          GOOS: windows
-          GOARCH: amd64
-        run: go build -o localcomm-desktop.exe ./cmd/localcomm-desktop
+      - name: Package
+        run: ./linux/scripts/dist-desktop.sh "0.1.2-ci"
       - uses: actions/upload-artifact@v4
         with:
           name: localcomm-desktop-windows-amd64
-          path: linux/localcomm-desktop.exe
+          path: dist/localcomm-desktop-*-windows-amd64.zip*
 
   desktop-macos:
     name: Desktop (macOS)
@@ -89,12 +84,9 @@ jobs:
         with:
           go-version-file: linux/go.mod
           cache-dependency-path: linux/go.sum
-      - name: Build
-        working-directory: linux
-        env:
-          CGO_ENABLED: "1"
-        run: go build -o localcomm-desktop-darwin-arm64 ./cmd/localcomm-desktop
+      - name: Package
+        run: ./linux/scripts/dist-desktop.sh "0.1.2-ci"
       - uses: actions/upload-artifact@v4
         with:
           name: localcomm-desktop-macos-arm64
-          path: linux/localcomm-desktop-darwin-arm64
+          path: dist/localcomm-desktop-*-macos-arm64.zip*

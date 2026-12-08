@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -32,6 +33,12 @@ func main() {
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
 		fatal(logger, "config: %v", err)
+	}
+	if err := os.MkdirAll(config.ConfigDir(), 0o700); err == nil {
+		if f, ferr := os.OpenFile(filepath.Join(config.ConfigDir(), "desktop.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); ferr == nil {
+			logger.SetOutput(io.MultiWriter(os.Stderr, f))
+			defer f.Close()
+		}
 	}
 	if *port > 0 {
 		cfg.Port = *port
@@ -219,7 +226,9 @@ func (m *trayModel) state() (state, label string, paused bool) {
 }
 
 func fatal(logger *log.Logger, format string, args ...any) {
-	logger.Printf(format, args...)
+	msg := fmt.Sprintf(format, args...)
+	logger.Print(msg)
+	notifyError("Localcomm", msg)
 	os.Exit(1)
 }
 
