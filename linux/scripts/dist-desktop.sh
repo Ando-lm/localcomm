@@ -91,7 +91,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>localcomm-desktop</string>
-  <key>CFBundleIdentifier</key><string>dev.localcomm.desktop</string>
+  <key>CFBundleIdentifier</key><string>dev.localcomm.app</string>
   <key>CFBundleName</key><string>Localcomm</string>
   <key>CFBundleDisplayName</key><string>Localcomm</string>
   <key>CFBundlePackageType</key><string>APPL</string>
