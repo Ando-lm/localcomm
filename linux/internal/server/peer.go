@@ -41,17 +41,19 @@ func newPeer(id, name, transport string, conn net.Conn) *peer {
 	}
 }
 
-func (p *peer) enqueue(b []byte) {
+func (p *peer) enqueue(b []byte) bool {
 	select {
 	case <-p.done:
-		return
+		return false
 	default:
 	}
 	select {
 	case p.send <- b:
+		return true
 	default:
 		// The peer is not keeping up: drop it rather than blocking the hub.
 		p.close()
+		return false
 	}
 }
 

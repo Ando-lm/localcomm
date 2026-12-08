@@ -49,6 +49,11 @@ type Server struct {
 	lastID     string
 	lastOrigin string
 
+	// sent records the last clip id delivered to each peer so a reconnect
+	// does not replay a clip the device already has.
+	sentMu sync.Mutex
+	sent   map[string]string
+
 	ln net.Listener
 }
 
@@ -65,6 +70,7 @@ func New(opts Options) *Server {
 		log:       opts.Log,
 		btAddress: opts.BTAddress,
 		peers:     make(map[string]*peer),
+		sent:      make(map[string]string),
 		seen:      newSeenSet(1024),
 	}
 }
@@ -136,7 +142,11 @@ func (s *Server) fanout(m proto.Message, exclude, excludeOrigin string) {
 		if id == exclude || id == excludeOrigin {
 			continue
 		}
-		p.enqueue(b)
+		if p.enqueue(b) {
+			s.sentMu.Lock()
+			s.sent[id] = m.ID
+			s.sentMu.Unlock()
+		}
 	}
 }
 
@@ -291,13 +301,20 @@ func (s *Server) register(p *peer) {
 	c, id, origin := s.lastClip, s.lastID, s.lastOrigin
 	s.lastMu.RUnlock()
 	if c != nil {
-		m := proto.Message{T: "clip", ID: id, Origin: origin, Kind: string(c.Kind), Text: c.Text, MIME: c.MIME}
-		if c.Kind == clip.KindImage {
-			m.Data = base64.StdEncoding.EncodeToString(c.Data)
-			m.Size = len(c.Data)
-		}
-		if b, err := proto.Encode(m); err == nil {
-			p.enqueue(b)
+		s.sentMu.Lock()
+		already := s.sent[p.id] == id
+		s.sentMu.Unlock()
+		if !already {
+			m := proto.Message{T: "clip", ID: id, Origin: origin, Kind: string(c.Kind), Text: c.Text, MIME: c.MIME}
+			if c.Kind == clip.KindImage {
+				m.Data = base64.StdEncoding.EncodeToString(c.Data)
+				m.Size = len(c.Data)
+			}
+			if b, err := proto.Encode(m); err == nil && p.enqueue(b) {
+				s.sentMu.Lock()
+				s.sent[p.id] = id
+				s.sentMu.Unlock()
+			}
 		}
 	}
 }
@@ -332,6 +349,10 @@ func (s *Server) dispatch(p *peer, m proto.Message) bool {
 			m.Origin = p.id
 		}
 		s.setLast(c, m.ID, m.Origin)
+		// The origin already has this clip: do not replay it on reconnect.
+		s.sentMu.Lock()
+		s.sent[m.Origin] = m.ID
+		s.sentMu.Unlock()
 		if !s.cfg.Paused && s.onClip != nil {
 			s.onClip(c, m.Origin)
 		}
