@@ -6,6 +6,7 @@ import (
 	"context"
 	"runtime"
 	"sync"
+	"time"
 
 	"golang.design/x/clipboard"
 
@@ -19,6 +20,8 @@ type nativeClipboard struct {
 	maxImage int
 	mu       sync.Mutex
 	last     string
+	prev     string
+	lastSet  time.Time
 }
 
 func newClipboardProvider(cfg *config.Config) (clip.Provider, error) {
@@ -79,11 +82,25 @@ func (n *nativeClipboard) changed(c clip.Clip) bool {
 	if h == n.last {
 		return false
 	}
+	// Right after our own Write the watcher may still deliver the previous
+	// clipboard content (read racing with the write). Dropping it prevents
+	// the old clip from bouncing back to the peers.
+	if !n.lastSet.IsZero() && time.Since(n.lastSet) < 2*time.Second && h == n.prev {
+		return false
+	}
 	n.last = h
+	n.prev = ""
 	return true
 }
 
 func (n *nativeClipboard) Set(ctx context.Context, c clip.Clip) error {
+	h := c.Hash()
+	n.mu.Lock()
+	n.prev = n.last
+	n.last = h
+	n.lastSet = time.Now()
+	n.mu.Unlock()
+
 	if c.Kind == clip.KindText {
 		_, err := clipboard.Write(ctx, clipboard.FmtText, []byte(c.Text))
 		return err

@@ -1,5 +1,8 @@
 # Go
 linux/bin/
+linux/localcomm-desktop
+linux/localcomm-desktop.exe
+linux/localcomm-desktop-darwin-*
 *.test
 
 # Android / Gradle
