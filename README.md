@@ -35,18 +35,24 @@ account e senza aprire l'app ogni volta.
 |---|---|
 | Demone Linux (Go, Wayland/X11/Klipper) | ✅ funzionante |
 | Sync testo e immagini L→A | ✅ |
-| Sync testo A→L via PROCESS_TEXT / share | ✅ |
+| A→L: azione **Invia appunti** (senza Shizuku) | ✅ |
+| A→L: PROCESS_TEXT / share | ✅ |
 | Pairing con codice + TLS pinnato | ✅ |
 | mDNS multi-dispositivo | ✅ |
 | Icona di stato nel tray (SNI) | ✅ |
+| Notifica e icona launcher colorate su Android | ✅ |
 | Shizuku (A→L automatico) | 🔜 fase 3 |
 | Fallback Bluetooth | 🔜 fase 5 |
 
 ## Screenshot
 
-| App Android | Stati dell'icona |
+| App Android | Notifica |
 |---|---|
-| ![App Android](docs/screenshots/android.png) | ![Icone](docs/screenshots/tray-states.png) |
+| ![App Android](docs/screenshots/android.png) | ![Notifica](docs/screenshots/android-notification.png) |
+
+| Stati dell'icona (Linux) |
+|---|
+| ![Icone](docs/screenshots/tray-states.png) |
 
 ## Struttura
 
@@ -114,7 +120,14 @@ L'app non usa AndroidX né altre dipendenze: solo la piattaforma Android.
 3. Sul tablet apri **Localcomm** → **Accoppia un computer** → scegli il PC →
    inserisci il codice.
 4. Copia su Linux: il testo è già pronto da incollare sul tablet.
-5. Dal tablet: seleziona il testo → **Invia a Linux**; oppure Condividi.
+5. Dal tablet: copia quello che ti serve, tira giù la notifica e tocca
+   **Invia appunti**. In alternativa seleziona il testo → **Invia a Linux**,
+   oppure usa **Condividi**.
+
+> Android 10+ vieta la lettura del clipboard in background: un normale
+> "Copia" non parte da solo. L'azione **Invia appunti** legge il clipboard
+> mentre l'app è in primo piano, quindi funziona senza permessi speciali.
+> Con Shizuku (fase 3) l'invio diventerà completamente automatico.
 
 Dettagli in [docs/PAIRING.md](docs/PAIRING.md).
 
@@ -136,6 +149,19 @@ esci.
 L'icona è un **StatusNotifierItem**, quindi funziona su KDE, GNOME (con
 l'estensione AppIndicator), XFCE, Cinnamon, Budgie, LXQt, Waybar e altri.
 Su GNOME senza estensione il demone continua a funzionare: manca solo l'icona.
+
+## Icona su Android
+
+Sul tablet gli stessi colori sono su:
+
+- **notifica persistente**: large icon colorata, accento e testo di stato
+  (la small icon nella barra di stato è monocromatica per scelta di Android);
+- **icona del launcher**: cambia colore tramite gli alias dell'app. Alcuni
+  launcher (HONOR, MIUI) la aggiornano con qualche secondo di ritardo; si può
+  disattivare da **Icona in base allo stato** nelle impostazioni dell'app.
+
+Grigio = nessun dispositivo, verde = Wi-Fi, blu = Bluetooth, grigio con X
+rossa = servizio non attivo.
 
 ## Comandi
 
@@ -181,8 +207,9 @@ Dettagli in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 ## Limiti noti
 
 - **Android 10+** vieta la lettura del clipboard in background alle app normali:
-  per l'invio automatico serve Shizuku (o root). La baseline con
-  `PROCESS_TEXT`/share funziona ovunque senza permessi speciali.
+  un normale "Copia" non parte da solo. Usa **Invia appunti** dalla notifica
+  (nessun permesso speciale) oppure `PROCESS_TEXT`/share. Con Shizuku l'invio
+  diventerà automatico.
 - **HONOR Photos** non copia le foto nel clipboard di sistema: usa lo share
   sheet. Vedi [docs/MAGICOS-NOTES.md](docs/MAGICOS-NOTES.md).
 - MagicOS/HyperOS/One UI chiudono i servizi in background: disattiva
@@ -190,6 +217,8 @@ Dettagli in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 - Il clipboard non viene sincronizzato a dispositivo bloccato (limite Android).
 - Il fallback Bluetooth non è ancora implementato: al momento serve la stessa
   rete locale.
+- L'icona del launcher può richiedere qualche secondo per aggiornarsi su alcuni
+  launcher OEM.
 
 ## Sviluppo
 

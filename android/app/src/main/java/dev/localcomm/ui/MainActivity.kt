@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import dev.localcomm.Config
 import dev.localcomm.process.ClipboardSendActivity
@@ -31,7 +30,7 @@ class MainActivity : Activity() {
     private lateinit var lastClip: TextView
     private lateinit var serverName: TextView
     private lateinit var serverAddress: TextView
-    private lateinit var syncSwitch: Switch
+    private lateinit var syncSwitch: PillSwitch
     private lateinit var forgetButton: android.widget.Button
     private lateinit var pairButton: android.widget.Button
 
@@ -126,17 +125,9 @@ class MainActivity : Activity() {
         syncText.addView(Ui.label(this, "Sincronizzazione", 16f, Ui.TEXT, bold = true))
         syncText.addView(Ui.spacing(this, 4))
         syncText.addView(Ui.label(this, "Attiva o sospendi lo scambio di appunti.", 13f, Ui.MUTED))
-        syncSwitch = Switch(this).apply {
-            isChecked = !config.paused
-            thumbTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(Ui.ACCENT, Ui.MUTED),
-            )
-            trackTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(android.graphics.Color.parseColor("#4A2A1C"), android.graphics.Color.parseColor("#2A2F3A")),
-            )
-            setOnCheckedChangeListener { _, checked ->
+        syncSwitch = PillSwitch(this).apply {
+            checked = !config.paused
+            onCheckedChange = { checked ->
                 config.paused = !checked
                 SyncState.set(if (checked) SyncState.Status.CONNECTING else SyncState.Status.PAUSED)
                 SyncService.reconnect(this@MainActivity)
@@ -156,17 +147,9 @@ class MainActivity : Activity() {
         iconText.addView(Ui.label(this, "Icona in base allo stato", 15f, Ui.TEXT, bold = true))
         iconText.addView(Ui.spacing(this, 4))
         iconText.addView(Ui.label(this, "Verde Wi-Fi, blu Bluetooth, grigia offline, X rossa errore.", 12f, Ui.MUTED))
-        val iconSwitch = Switch(this).apply {
-            isChecked = config.launcherIcon
-            thumbTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(Ui.ACCENT, Ui.MUTED),
-            )
-            trackTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(android.graphics.Color.parseColor("#4A2A1C"), android.graphics.Color.parseColor("#2A2F3A")),
-            )
-            setOnCheckedChangeListener { _, checked ->
+        val iconSwitch = PillSwitch(this).apply {
+            checked = config.launcherIcon
+            onCheckedChange = { checked ->
                 config.launcherIcon = checked
                 if (checked) {
                     LauncherIcon.applyState(this@MainActivity, StatusAssets.visualState())
@@ -269,7 +252,7 @@ class MainActivity : Activity() {
         }
         serverName.text = if (config.paired) config.serverName.ifEmpty { "Computer" } else "Nessuno"
         serverAddress.text = if (config.paired) config.serverAddr else "—"
-        syncSwitch.isChecked = !config.paused
+        syncSwitch.checked = !config.paused
         forgetButton.isEnabled = config.paired
         forgetButton.alpha = if (config.paired) 1f else 0.4f
         pairButton.text = if (config.paired) "Accoppia un altro computer" else "Accoppia un computer"
