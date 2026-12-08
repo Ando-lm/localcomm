@@ -1,5 +1,8 @@
 # Localcomm
 
+[![CI](https://github.com/Ando-lm/localcomm/actions/workflows/ci.yml/badge.svg)](https://github.com/Ando-lm/localcomm/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Condivisione degli appunti tra **Linux** e **Android** senza cloud, senza
 account e senza aprire l'app ogni volta.
 
