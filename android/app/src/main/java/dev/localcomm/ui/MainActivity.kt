@@ -215,7 +215,9 @@ class MainActivity : Activity() {
         root.addView(hints)
 
         root.addView(Ui.spacing(this, 24))
-        root.addView(Ui.label(this, "Localcomm 0.2.0 · connessione diretta, nessun cloud", 12f, Ui.MUTED))
+        @Suppress("DEPRECATION")
+        val versionName = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+        root.addView(Ui.label(this, "Localcomm $versionName · connessione diretta, nessun cloud", 12f, Ui.MUTED))
 
         return ScrollView(this).apply {
             setBackgroundColor(Ui.BG)
