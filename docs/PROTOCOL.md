@@ -6,8 +6,9 @@ every Android device connects to it and clips are fanned out to the others.
 ## Transport
 
 - **TCP + TLS 1.3** only, default port `45870`.
-- The daemon generates a self-signed Ed25519 certificate on first run
-  (`~/.config/localcomm/identity/`).
+- The daemon generates a self-signed **ECDSA P-256** certificate on first run
+  (`~/.config/localcomm/identity/`). ECDSA is used instead of Ed25519 because
+  Android's BoringSSL rejects Ed25519 server certificates in the TLS handshake.
 - The client **pins the SHA-256 fingerprint** of the certificate:
   - learned at pairing, from the TLS session itself;
   - verified on every later connection.

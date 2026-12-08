@@ -53,6 +53,12 @@ func main() {
 		err = cmdPause(true)
 	case "resume":
 		err = cmdPause(false)
+	case "forget":
+		if flag.NArg() < 2 {
+			err = fmt.Errorf("specifica l'id del dispositivo (vedi `localcommd status`)")
+			break
+		}
+		err = cmdForget(flag.Arg(1))
 	case "version":
 		fmt.Println("localcommd", version)
 	default:
@@ -75,6 +81,7 @@ Uso:
   localcommd pair [minuti]                     apre una finestra di accoppiamento
   localcommd status                            mostra stato e dispositivi
   localcommd pause | resume                    sospende o riattiva la sincronizzazione
+  localcommd forget ID                         rimuove un dispositivo accoppiato
   localcommd version
 
 Variabili d'ambiente lette dal demone:
@@ -193,6 +200,12 @@ func runDaemon(cfgPath string, debug bool) error {
 			cfg.SetPaused(paused)
 			return cfg.Save()
 		},
+		Forget: func(id string) error {
+			if !cfg.RemovePeer(id) {
+				return fmt.Errorf("dispositivo %s non trovato", id)
+			}
+			return cfg.Save()
+		},
 	}
 	go func() {
 		if err := control.Listen(ctx, controlSocketPath(), ctl, logger); err != nil && ctx.Err() == nil {
@@ -268,6 +281,15 @@ func cmdPause(paused bool) error {
 	} else {
 		fmt.Println("sincronizzazione attiva")
 	}
+	return nil
+}
+
+func cmdForget(id string) error {
+	_, err := control.Do(controlSocketPath(), control.Request{Cmd: "forget", ID: id})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("dispositivo %s rimosso\n", id)
 	return nil
 }
 

@@ -206,6 +206,19 @@ func (c *Config) TouchPeer(id, addr string) {
 	}
 }
 
+// RemovePeer deletes a paired device. It reports whether the peer existed.
+func (c *Config) RemovePeer(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, p := range c.Peers {
+		if p.ID == id {
+			c.Peers = append(c.Peers[:i], c.Peers[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
 // Snapshot returns a copy of the peers slice.
 func (c *Config) Snapshot() []Peer {
 	c.mu.Lock()

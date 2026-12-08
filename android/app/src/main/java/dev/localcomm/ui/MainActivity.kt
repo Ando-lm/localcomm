@@ -118,6 +118,14 @@ class MainActivity : Activity() {
         syncText.addView(Ui.label(this, "Attiva o sospendi lo scambio di appunti.", 13f, Ui.MUTED))
         syncSwitch = Switch(this).apply {
             isChecked = !config.paused
+            thumbTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(Ui.ACCENT, Ui.MUTED),
+            )
+            trackTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(android.graphics.Color.parseColor("#4A2A1C"), android.graphics.Color.parseColor("#2A2F3A")),
+            )
             setOnCheckedChangeListener { _, checked ->
                 config.paused = !checked
                 SyncState.set(if (checked) SyncState.Status.CONNECTING else SyncState.Status.PAUSED)

@@ -20,6 +20,7 @@ type Handler struct {
 	Pair   func(minutes int) (code string, until time.Time, err error)
 	Status func() any
 	Pause  func(paused bool) error
+	Forget func(id string) error
 }
 
 // Request is sent by the CLI.
@@ -27,6 +28,7 @@ type Request struct {
 	Cmd     string `json:"cmd"`
 	Minutes int    `json:"minutes,omitempty"`
 	Paused  *bool  `json:"paused,omitempty"`
+	ID      string `json:"id,omitempty"`
 }
 
 // Response is returned by the daemon.
@@ -130,6 +132,20 @@ func serveConn(conn net.Conn, h Handler, logger *log.Logger) {
 			v = *req.Paused
 		}
 		if err := h.Pause(v); err != nil {
+			resp.Error = err.Error()
+			break
+		}
+		resp.OK = true
+	case "forget":
+		if h.Forget == nil {
+			resp.Error = "forget non disponibile"
+			break
+		}
+		if req.ID == "" {
+			resp.Error = "id del dispositivo mancante"
+			break
+		}
+		if err := h.Forget(req.ID); err != nil {
 			resp.Error = err.Error()
 			break
 		}

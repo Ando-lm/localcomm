@@ -204,7 +204,7 @@ class SyncService : Service() {
                 if (data != null && data.isNotEmpty() && data.size <= MAX_IMAGE_BYTES) {
                     val mime = message.optString("mime", "image/png")
                     ClipboardWriter.writeImage(this, data, mime)
-                    SyncState.clip("immagine (${data.size / 1024} KB)")
+                    SyncState.clip("immagine (${sizeLabel(data.size)})")
                 }
             }
         }
@@ -244,7 +244,7 @@ class SyncService : Service() {
             .put("data", Crypto.encode(bytes))
             .put("size", bytes.size)
         dispatch(message)
-        SyncState.clip("inviato: immagine (${bytes.size / 1024} KB)")
+        SyncState.clip("inviato: immagine (${sizeLabel(bytes.size)})")
     }
 
     private fun readImage(uri: Uri): ByteArray? {
@@ -361,6 +361,9 @@ class SyncService : Service() {
 
     private fun summary(text: String): String =
         if (text.length <= 80) text.replace('\n', ' ') else text.take(77).replace('\n', ' ') + "…"
+
+    private fun sizeLabel(bytes: Int): String =
+        if (bytes < 1024) "$bytes B" else "${(bytes / 1024.0).toInt()} KB"
 
     private fun newId(): String =
         Crypto.randomBytes(8).joinToString("") { "%02x".format(it) }

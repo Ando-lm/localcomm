@@ -101,6 +101,7 @@ localcommd run              avvia il demone
 localcommd pair [minuti]    apre una finestra di accoppiamento (default 2)
 localcommd status           stato, backend clipboard, dispositivi online
 localcommd pause | resume   sospende o riattiva la sincronizzazione
+localcommd forget ID        rimuove un dispositivo accoppiato
 ```
 
 ## Configurazione

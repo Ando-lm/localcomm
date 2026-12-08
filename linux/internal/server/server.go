@@ -361,10 +361,13 @@ func (s *Server) takePairCode(deviceID, nonce, proof string) (string, bool) {
 	s.pairMu.Lock()
 	defer s.pairMu.Unlock()
 	if s.pairCode == "" || time.Now().After(s.pairUntil) || s.pairTries >= 5 {
+		s.log.Printf("pairing: nessuna finestra attiva (device=%q, scaduta=%v, tentativi=%d)",
+			deviceID, time.Now().After(s.pairUntil), s.pairTries)
 		return "", false
 	}
 	s.pairTries++
 	if !proto.VerifyProof([]byte(s.pairCode), "client", deviceID, nonce, proof) {
+		s.log.Printf("pairing: proof non valida (device=%q, tentativo %d/5)", deviceID, s.pairTries)
 		return "", false
 	}
 	code := s.pairCode

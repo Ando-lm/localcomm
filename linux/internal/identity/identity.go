@@ -2,7 +2,8 @@
 package identity
 
 import (
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -67,7 +68,9 @@ func fromCert(cert tls.Certificate) (*Identity, error) {
 }
 
 func generate() (tls.Certificate, string, error) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	// ECDSA P-256 is used instead of Ed25519: Android's BoringSSL rejects
+	// Ed25519 server certificates during the TLS handshake.
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return tls.Certificate{}, "", err
 	}
@@ -80,12 +83,12 @@ func generate() (tls.Certificate, string, error) {
 		Subject:               pkix.Name{CommonName: "localcomm", Organization: []string{"localcomm"}},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().AddDate(10, 0, 0),
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 		DNSNames:              []string{"localcomm.local"},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
 	if err != nil {
 		return tls.Certificate{}, "", err
 	}
