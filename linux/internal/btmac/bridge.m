@@ -93,29 +93,23 @@ int lcbt_start(const char *name, int *channelOut) {
     @autoreleasepool {
         NSString *serviceName = name ? [NSString stringWithUTF8String:name] : @"Localcomm";
         BluetoothRFCOMMChannelID channel = 3;
-        NSDictionary *(^el)(int, id) = ^NSDictionary *(int type, id value) {
-            return @{@"DataElementType": @(type), @"DataElementValue": value};
-        };
-        NSDictionary *(^seq)(NSArray *) = ^NSDictionary *(NSArray *items) {
-            return el(6, items);
-        };
-        NSDictionary *(^uuid16)(uint16_t) = ^NSDictionary *(uint16_t v) {
-            return el(3, [IOBluetoothSDPUUID uuid16:v]);
-        };
-        NSDictionary *(^uint16v)(uint16_t) = ^NSDictionary *(uint16_t v) {
-            return el(1, @(v));
-        };
-        NSDictionary *(^uint8v)(uint8_t) = ^NSDictionary *(uint8_t v) {
-            return @{@"DataElementType": @(1), @"DataElementSize": @(1), @"DataElementValue": @(v)};
-        };
+        NSData *uuid16Data(uint16_t v) {
+            uint8_t b[2] = {(uint8_t)(v >> 8), (uint8_t)v};
+            return [NSData dataWithBytes:b length:2];
+        }
+        NSData *uintData(const void *bytes, NSUInteger len) {
+            return [NSData dataWithBytes:bytes length:len];
+        }
+        uint16_t base = 0x0100, lang = 0x656E, enc = 0x006A, ver = 0x0102;
+        uint8_t chByte = (uint8_t)channel;
         NSDictionary *dict = @{
-            @"0001": seq(@[ uuid16(0x1101) ]),
-            @"0004": seq(@[ seq(@[ uuid16(0x0100) ]),
-                            seq(@[ uuid16(0x0003), uint8v(channel) ]) ]),
-            @"0005": seq(@[ uuid16(0x1002) ]),
-            @"0006": seq(@[ uint16v(0x656E), uint16v(0x006A), uint16v(0x0100) ]),
-            @"0009": seq(@[ seq(@[ uuid16(0x1101), uint16v(0x0102) ]) ]),
-            @"0100": el(4, serviceName),
+            @"0001": @[ uuid16Data(0x1101) ],
+            @"0004": @[ @[ uuid16Data(0x0100) ],
+                        @[ uuid16Data(0x0003), uintData(&chByte, 1) ] ],
+            @"0005": @[ uuid16Data(0x1002) ],
+            @"0006": @[ uintData(&lang, 2), uintData(&enc, 2), uintData(&base, 2) ],
+            @"0009": @[ @[ uuid16Data(0x1101), uintData(&ver, 2) ] ],
+            @"0100": serviceName,
         };
         IOBluetoothSDPServiceRecord *record = [IOBluetoothSDPServiceRecord publishedServiceRecordWithDictionary:dict];
         if (!record) return -1;
