@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -21,6 +22,9 @@ type Actions struct {
 	Forget func(id string) error
 	Pause  func(paused bool) error
 	BTPair func(minutes int) error
+
+	// HasBluetooth hides the Bluetooth button on desktops without BlueZ.
+	HasBluetooth bool
 }
 
 // Server is the loopback HTTP panel.
@@ -76,7 +80,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(page))
+		style := "display:none"
+		if s.actions.HasBluetooth {
+			style = ""
+		}
+		_, _ = w.Write([]byte(strings.Replace(page, "{{BT_STYLE}}", style, 1)))
 	case "/api/status":
 		s.writeJSON(w, s.actions.Status())
 	case "/api/pair":
@@ -198,7 +206,7 @@ const page = `<!doctype html>
     <div class="actions">
       <button class="primary" onclick="pair()">Accoppia dispositivo</button>
       <button onclick="togglePause()" id="pauseBtn">Pausa</button>
-      <button onclick="btPair()">Associa Bluetooth…</button>
+      <button onclick="btPair()" style="{{BT_STYLE}}">Associa Bluetooth…</button>
       <button onclick="service('restart')">Riavvia servizio</button>
     </div>
     <div id="out" style="margin-top:12px"></div>

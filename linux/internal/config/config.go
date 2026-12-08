@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -60,14 +61,14 @@ type Config struct {
 
 // ConfigDir returns the configuration directory.
 func ConfigDir() string {
-	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
-		return filepath.Join(x, "localcomm")
+	if x := os.Getenv("LOCALCOMM_CONFIG_DIR"); x != "" {
+		return x
 	}
-	home, err := os.UserHomeDir()
+	base, err := os.UserConfigDir()
 	if err != nil {
-		return "/tmp/localcomm"
+		base = "."
 	}
-	return filepath.Join(home, ".config", "localcomm")
+	return filepath.Join(base, "localcomm")
 }
 
 // RuntimeDir returns the directory used for the control socket and panel URL.
@@ -77,10 +78,16 @@ func RuntimeDir() string {
 	if x := os.Getenv("LOCALCOMM_RUNTIME_DIR"); x != "" {
 		return x
 	}
-	if x := os.Getenv("XDG_RUNTIME_DIR"); x != "" {
-		return filepath.Join(x, "localcomm")
+	if runtime.GOOS == "linux" {
+		if x := os.Getenv("XDG_RUNTIME_DIR"); x != "" {
+			return filepath.Join(x, "localcomm")
+		}
 	}
-	return filepath.Join(os.TempDir(), fmt.Sprintf("localcomm-%d", os.Getuid()))
+	base, err := os.UserCacheDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	return filepath.Join(base, "localcomm")
 }
 
 // DefaultPath returns the default configuration file path.

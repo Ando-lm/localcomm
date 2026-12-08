@@ -58,3 +58,43 @@ jobs:
           name: localcomm-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: warn
+
+  desktop-windows:
+    name: Desktop (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: linux/go.mod
+          cache-dependency-path: linux/go.sum
+      - name: Build
+        working-directory: linux
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: amd64
+        run: go build -o localcomm-desktop.exe ./cmd/localcomm-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: localcomm-desktop-windows-amd64
+          path: linux/localcomm-desktop.exe
+
+  desktop-macos:
+    name: Desktop (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: linux/go.mod
+          cache-dependency-path: linux/go.sum
+      - name: Build
+        working-directory: linux
+        env:
+          CGO_ENABLED: "1"
+        run: go build -o localcomm-desktop-darwin-arm64 ./cmd/localcomm-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: localcomm-desktop-macos-arm64
+          path: linux/localcomm-desktop-darwin-arm64

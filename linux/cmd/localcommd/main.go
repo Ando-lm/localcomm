@@ -313,6 +313,7 @@ func runDaemon(cfgPath string, debug bool) error {
 			return cfg.Save()
 		},
 		BTPair: func(minutes int) error { return bt.MakeDiscoverable(minutes) },
+		HasBluetooth: true,
 	}, logger)
 	if panelErr != nil {
 		logger.Printf("pannello: %v", panelErr)
