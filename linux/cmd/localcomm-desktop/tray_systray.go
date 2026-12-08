@@ -19,14 +19,15 @@ func trayReady(ctx context.Context, model *trayModel) {
 	systray.SetIcon(iconBytes("gray"))
 	systray.SetTooltip("Localcomm")
 
-	status := systray.AddMenuItem("Stato: avvio…", "")
+	tr := model.lang.Tr
+	status := systray.AddMenuItem(tr("tray.status")+": …", "")
 	status.Disable()
-	pairItem := systray.AddMenuItem("Accoppia dispositivo…", "")
-	panelItem := systray.AddMenuItem("Apri pannello", "")
-	pauseItem := systray.AddMenuItem("Metti in pausa", "")
-	autoItem := systray.AddMenuItemCheckbox("Avvio automatico", "", autostartEnabled())
+	pairItem := systray.AddMenuItem(tr("tray.pair"), "")
+	panelItem := systray.AddMenuItem(tr("tray.panel"), "")
+	pauseItem := systray.AddMenuItem(tr("tray.pause"), "")
+	autoItem := systray.AddMenuItemCheckbox(tr("tray.autostart"), "", autostartEnabled())
 	systray.AddSeparator()
-	quitItem := systray.AddMenuItem("Esci", "")
+	quitItem := systray.AddMenuItem(tr("tray.quit"), "")
 
 	// First run: no devices yet, open the panel so the pairing code is one
 	// click away.
@@ -75,11 +76,11 @@ func trayReady(ctx context.Context, model *trayModel) {
 			state, label, paused := model.state()
 			systray.SetIcon(iconBytes(state))
 			systray.SetTooltip("Localcomm — " + label)
-			status.SetTitle("Stato: " + label)
+			status.SetTitle(tr("tray.status") + ": " + label)
 			if paused {
-				pauseItem.SetTitle("Riprendi")
+				pauseItem.SetTitle(tr("tray.resume"))
 			} else {
-				pauseItem.SetTitle("Metti in pausa")
+				pauseItem.SetTitle(tr("tray.pause"))
 			}
 		}
 		update()

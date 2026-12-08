@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"localcomm/internal/i18n"
 )
 
 // Actions are the operations the panel can trigger.
@@ -34,6 +36,8 @@ type Actions struct {
 
 	// Name is this device's display name, used in the Bluetooth hint.
 	Name string
+	// Version is shown in the panel header.
+	Version string
 }
 
 // Server is the loopback HTTP panel.
@@ -42,6 +46,7 @@ type Server struct {
 	url     string
 	token   string
 	actions Actions
+	lang    i18n.Lang
 	log     *log.Logger
 }
 
@@ -58,6 +63,7 @@ func Start(actions Actions, logger *log.Logger) (*Server, error) {
 		ln:      ln,
 		token:   randomToken(),
 		actions: actions,
+		lang:    i18n.Detect(),
 		log:     logger,
 	}
 	s.url = fmt.Sprintf("http://%s/?t=%s", ln.Addr().String(), s.token)
@@ -95,6 +101,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		body := strings.Replace(page, "{{BT_STYLE}}", style, 1)
 		body = strings.Replace(body, "{{NAME}}", s.actions.Name, 1)
+		body = strings.Replace(body, "{{LANG}}", string(s.lang), 1)
+		body = strings.Replace(body, "{{VERSION}}", s.actions.Version, 1)
 		_, _ = w.Write([]byte(body))
 	case "/api/status":
 		s.writeJSON(w, s.actions.Status())
@@ -224,7 +232,7 @@ func randomToken() string {
 }
 
 const page = `<!doctype html>
-<html lang="it">
+<html lang="{{LANG}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -266,47 +274,109 @@ const page = `<!doctype html>
 </head>
 <body>
 <main>
-  <h1>Localcomm</h1>
-  <div class="sub">Appunti condivisi tra i tuoi dispositivi.</div>
+  <div class="row" style="align-items:baseline">
+    <h1>Localcomm</h1><span class="muted">v{{VERSION}}</span>
+  </div>
+  <div class="sub" data-i18n="sub">Clipboard shared across your devices.</div>
 
   <div class="card">
     <div class="row"><div><span id="dot" class="dot gray"></span><strong id="state">…</strong></div>
       <span class="muted" id="backend"></span></div>
     <div class="muted" id="detail" style="margin-top:8px"></div>
     <div class="actions">
-      <button class="primary" onclick="pair()">Accoppia dispositivo</button>
-      <button id="qrBtn" onclick="showQR()" style="display:none">Mostra QR</button>
-      <button onclick="togglePause()" id="pauseBtn">Pausa</button>
-      <button onclick="btPair()" style="{{BT_STYLE}}">Associa Bluetooth…</button>
-      <button onclick="service('restart')">Riavvia servizio</button>
+      <button class="primary" onclick="pair()" data-i18n="pair">Pair a device</button>
+      <button id="qrBtn" onclick="showQR()" style="display:none" data-i18n="qr">Show QR</button>
+      <button onclick="togglePause()" id="pauseBtn" data-i18n="pause">Pause</button>
+      <button onclick="btPair()" style="{{BT_STYLE}}" data-i18n="bt">Pair Bluetooth…</button>
+      <button onclick="service('restart')" data-i18n="service">Restart service</button>
     </div>
     <div id="out" style="margin-top:12px"></div>
-    <div id="qrWrap"><img id="qr" alt="QR di accoppiamento"></div>
+    <div id="qrWrap"><img id="qr" alt="QR"></div>
   </div>
 
   <div class="card">
-    <div class="muted upper">Computer sulla rete</div>
-    <div id="found"><div class="muted" style="padding-top:10px">Ricerca in corso…</div></div>
-    <div class="muted upper" style="margin-top:16px">Collega un PC</div>
-    <input id="pcAddr" placeholder="192.168.1.42:45870" autocomplete="off">
-    <input id="pcCode" placeholder="codice mostrato sull'altro PC" autocomplete="off">
-    <div class="actions"><button class="primary" onclick="pcAdd()">Collega</button></div>
-    <div class="muted upper" style="margin-top:16px">PC accoppiati</div>
+    <div class="muted upper" data-i18n="pcPaired">Paired PCs</div>
     <div id="pcs"></div>
+    <div class="muted upper" style="margin-top:16px" data-i18n="connectPc">Connect a PC</div>
+    <input id="pcAddr" placeholder="192.168.1.42:45870" autocomplete="off">
+    <input id="pcCode" data-i18n-ph="codePh" placeholder="code shown on the other PC" autocomplete="off">
+    <div class="actions"><button class="primary" onclick="pcAdd()" data-i18n="connect">Connect</button></div>
   </div>
 
   <div class="card">
-    <div class="muted upper">Dispositivi</div>
+    <div class="muted upper" data-i18n="devices">Devices</div>
     <div id="peers"></div>
   </div>
 
   <div class="card">
-    <div class="muted">Suggerimento: copia su un dispositivo e incolla sull'altro. Dal tablet usa
-      “Invia appunti” nella notifica. Se il Wi-Fi manca, il fallback Bluetooth deve essere
-      associato una volta (pulsante “Associa Bluetooth…” qui sopra e conferma sul tablet).</div>
+    <div class="muted" data-i18n="hint">Tip: copy on one device and paste on the other.</div>
+  </div>
+
+  <div class="card">
+    <div class="muted upper" data-i18n="net">Computers on the network</div>
+    <div id="found"><div class="muted" style="padding-top:10px" data-i18n="searching">Searching…</div></div>
   </div>
 </main>
 <script>
+const LANG = '{{LANG}}' === 'it' ? 'it' : 'en';
+const DEVICE_NAME = '{{NAME}}';
+const TEXTS = {
+  it: {
+    sub: "Appunti condivisi tra i tuoi dispositivi.",
+    pair: "Accoppia dispositivo", qr: "Mostra QR", pause: "Pausa", resume: "Riprendi",
+    bt: "Associa Bluetooth…", service: "Riavvia servizio",
+    pcPaired: "PC accoppiati", connectPc: "Collega un PC",
+    codePh: "codice mostrato sull'altro PC", connect: "Collega",
+    devices: "Dispositivi", net: "Computer sulla rete",
+    searching: "Ricerca in corso…", noNet: "Nessun computer trovato. Inserisci l'indirizzo a mano.",
+    use: "usa", noDevices: "Nessun dispositivo accoppiato.", noPcs: "Nessun PC collegato.",
+    none: "Nessun dispositivo collegato", pausedState: "In pausa",
+    wifiOk: "Connesso · Wi-Fi", btOk: "Connesso · Bluetooth", off: "Servizio non attivo",
+    online: "online", offline: "offline", tablet: "tablet", device: "dispositivo",
+    computer: "Computer: ", clipboard: "clipboard: ",
+    pairMsg: "Codice: {code}  (valido fino alle {until})\nSul dispositivo da accoppiare (tablet o altro PC): inserisci il codice, oppure scansiona il QR.",
+    needPc: "Inserisci indirizzo e codice del PC.",
+    connecting: "Collegamento a {addr}…", pcAdded: "PC collegato: {name}",
+    confirmPc: "Scollegare {name}?", pcRemoved: "PC rimosso: {name}",
+    confirmDev: "Dimenticare {name}?", devRemoved: "Dispositivo rimosso: {name}",
+    error: "Errore: {msg}",
+    btActive: "Bluetooth attivo per 5 minuti.\nSul tablet: Impostazioni → Bluetooth → {name} (oppure “Associa Bluetooth” nell’app).",
+    serviceSent: "Servizio: {action} inviato.",
+    hint: "Suggerimento: copia su un dispositivo e incolla sull'altro. Dal tablet usa “Invia appunti” nella notifica. Se il Wi-Fi manca, il fallback Bluetooth deve essere associato una volta."
+  },
+  en: {
+    sub: "Clipboard shared across your devices.",
+    pair: "Pair a device", qr: "Show QR", pause: "Pause", resume: "Resume",
+    bt: "Pair Bluetooth…", service: "Restart service",
+    pcPaired: "Paired PCs", connectPc: "Connect a PC",
+    codePh: "code shown on the other PC", connect: "Connect",
+    devices: "Devices", net: "Computers on the network",
+    searching: "Searching…", noNet: "No computer found. Enter the address by hand.",
+    use: "use", noDevices: "No paired devices.", noPcs: "No connected PC.",
+    none: "No device connected", pausedState: "Paused",
+    wifiOk: "Connected · Wi-Fi", btOk: "Connected · Bluetooth", off: "Service not running",
+    online: "online", offline: "offline", tablet: "tablet", device: "device",
+    computer: "Computer: ", clipboard: "clipboard: ",
+    pairMsg: "Code: {code}  (valid until {until})\nOn the device to pair (tablet or another PC): enter the code, or scan the QR.",
+    needPc: "Enter the PC address and code.",
+    connecting: "Connecting to {addr}…", pcAdded: "PC connected: {name}",
+    confirmPc: "Disconnect {name}?", pcRemoved: "PC removed: {name}",
+    confirmDev: "Forget {name}?", devRemoved: "Device removed: {name}",
+    error: "Error: {msg}",
+    btActive: "Bluetooth active for 5 minutes.\nOn the tablet: Settings → Bluetooth → {name} (or “Pair Bluetooth” in the app).",
+    serviceSent: "Service: {action} sent.",
+    hint: "Tip: copy on one device and paste on the other. On the tablet use “Send clipboard” in the notification. If Wi-Fi is unavailable, pair Bluetooth once (button above and confirm on the tablet)."
+  }
+};
+const t = (k) => (TEXTS[LANG] && TEXTS[LANG][k]) || TEXTS.en[k] || k;
+const tf = (k, vars) => {
+  let s = t(k);
+  for (const [key, value] of Object.entries(vars || {})) s = s.split('{' + key + '}').join(value);
+  return s;
+};
+document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+
 const token = new URLSearchParams(location.search).get('t') || '';
 const api = (path, body) => fetch(path + '?t=' + encodeURIComponent(token), {
   method: 'POST',
@@ -324,10 +394,10 @@ let lastCode = '';
 function stateInfo(s) {
   const peers = (s.peers || []).concat(s.pc_peers || []);
   const online = peers.filter(p => p.online);
-  if (s.paused) return ['gray', 'In pausa'];
-  if (online.length === 0) return ['gray', 'Nessun dispositivo collegato'];
-  if (online.some(p => p.transport === 'bt')) return ['blue', 'Connesso · Bluetooth'];
-  return ['green', 'Connesso · Wi-Fi'];
+  if (s.paused) return ['gray', t('pausedState')];
+  if (online.length === 0) return ['gray', t('none')];
+  if (online.some(p => p.transport === 'bt')) return ['blue', t('btOk')];
+  return ['green', t('wifiOk')];
 }
 
 async function refresh() {
@@ -336,14 +406,14 @@ async function refresh() {
     const [color, label] = stateInfo(s);
     document.getElementById('dot').className = 'dot ' + color;
     document.getElementById('state').textContent = label;
-    document.getElementById('backend').textContent = s.backend ? ('clipboard: ' + s.backend) : '';
-    document.getElementById('detail').textContent = 'Computer: ' + (s.name || '—') + ' · ' + (s.device_id || '');
-    document.getElementById('pauseBtn').textContent = s.paused ? 'Riprendi' : 'Pausa';
+    document.getElementById('backend').textContent = s.backend ? (t('clipboard') + s.backend) : '';
+    document.getElementById('detail').textContent = t('computer') + (s.name || '—') + ' · ' + (s.device_id || '');
+    document.getElementById('pauseBtn').textContent = s.paused ? t('resume') : t('pause');
     document.getElementById('pauseBtn').dataset.paused = s.paused ? '1' : '0';
     renderDevices(s.peers || []);
     renderPCs(s.pc_peers || []);
   } catch (e) {
-    document.getElementById('state').textContent = 'Servizio non attivo';
+    document.getElementById('state').textContent = t('off');
     document.getElementById('dot').className = 'dot red';
   }
 }
@@ -352,20 +422,20 @@ function renderDevices(peers) {
   const box = document.getElementById('peers');
   box.innerHTML = '';
   if (peers.length === 0) {
-    box.innerHTML = '<div class="muted" style="padding-top:10px">Nessun dispositivo accoppiato.</div>';
+    box.innerHTML = '<div class="muted" style="padding-top:10px">' + t('noDevices') + '</div>';
     return;
   }
   for (const p of peers) {
-    const kind = p.platform === 'android' ? 'tablet' : (p.platform || 'dispositivo');
+    const kind = p.platform === 'android' ? t('tablet') : (p.platform || t('device'));
     const transport = p.online ? (p.transport === 'bt' ? ' · Bluetooth' : ' · Wi-Fi') : '';
     const div = document.createElement('div');
     div.className = 'peer';
     div.innerHTML = '<div><strong></strong><div class="muted"></div></div>';
     div.querySelector('strong').textContent = p.name;
-    div.querySelector('.muted').textContent = (p.online ? 'online' : 'offline') + transport + ' · ' + kind + ' · ' + p.id;
+    div.querySelector('.muted').textContent = (p.online ? t('online') : t('offline')) + transport + ' · ' + kind + ' · ' + p.id;
     const b = document.createElement('button');
     b.className = 'danger';
-    b.textContent = 'Dimentica';
+    b.textContent = t('forget') || (LANG === 'it' ? 'Dimentica' : 'Forget');
     b.onclick = () => forget(p.id, p.name);
     div.appendChild(b);
     box.appendChild(div);
@@ -376,7 +446,7 @@ function renderPCs(pcs) {
   const box = document.getElementById('pcs');
   box.innerHTML = '';
   if (pcs.length === 0) {
-    box.innerHTML = '<div class="muted" style="padding-top:10px">Nessun PC collegato.</div>';
+    box.innerHTML = '<div class="muted" style="padding-top:10px">' + t('noPcs') + '</div>';
     return;
   }
   for (const p of pcs) {
@@ -384,10 +454,10 @@ function renderPCs(pcs) {
     div.className = 'peer';
     div.innerHTML = '<div><strong></strong><div class="muted"></div></div>';
     div.querySelector('strong').textContent = p.name;
-    div.querySelector('.muted').textContent = (p.online ? 'online' : 'offline') + ' · ' + p.addr + ' · ' + p.id;
+    div.querySelector('.muted').textContent = (p.online ? t('online') : t('offline')) + ' · ' + p.addr + ' · ' + p.id;
     const b = document.createElement('button');
     b.className = 'danger';
-    b.textContent = 'Dimentica';
+    b.textContent = LANG === 'it' ? 'Dimentica' : 'Forget';
     b.onclick = () => pcRemove(p.id, p.name);
     div.appendChild(b);
     box.appendChild(div);
@@ -400,20 +470,21 @@ async function refreshFound() {
     const box = document.getElementById('found');
     box.innerHTML = '';
     if (!hubs || hubs.length === 0) {
-      box.innerHTML = '<div class="muted" style="padding-top:10px">Nessun computer trovato. Inserisci l\'indirizzo a mano.</div>';
+      box.innerHTML = '<div class="muted" style="padding-top:10px">' + t('noNet') + '</div>';
       return;
     }
     for (const h of hubs) {
       const div = document.createElement('div');
       div.className = 'found';
-      div.innerHTML = '<div><strong></strong><div class="muted"></div></div><span class="muted">usa</span>';
+      div.innerHTML = '<div><strong></strong><div class="muted"></div></div><span class="muted"></span>';
       div.querySelector('strong').textContent = h.name;
       div.querySelector('.muted').textContent = h.addr + (h.platform ? ' · ' + h.platform : '');
+      div.querySelector('span').textContent = t('use');
       div.onclick = () => { document.getElementById('pcAddr').value = h.addr; document.getElementById('pcCode').focus(); };
       box.appendChild(div);
     }
   } catch (e) {
-    /* discovery keeps the previous list */
+    /* keep the previous list */
   }
 }
 
@@ -421,10 +492,10 @@ async function pair() {
   try {
     const r = await api('/api/pair');
     lastCode = r.code;
-    out('Codice: ' + r.code + '  (valido fino alle ' + r.until + ')\nSul dispositivo da accoppiare (tablet o altro PC): inserisci il codice, oppure scansiona il QR.');
+    out(tf('pairMsg', {code: r.code, until: r.until}));
     document.getElementById('qrBtn').style.display = '';
     document.getElementById('qrWrap').style.display = 'none';
-  } catch (e) { out('Errore: ' + e.message); }
+  } catch (e) { out(tf('error', {msg: e.message})); }
 }
 
 function showQR() {
@@ -437,43 +508,42 @@ function showQR() {
 async function pcAdd() {
   const addr = document.getElementById('pcAddr').value.trim();
   const code = document.getElementById('pcCode').value.trim();
-  if (!addr || !code) { out('Inserisci indirizzo e codice del PC.'); return; }
-  out('Collegamento a ' + addr + '…');
+  if (!addr || !code) { out(t('needPc')); return; }
+  out(tf('connecting', {addr: addr}));
   try {
     const peer = await api('/api/pc-add', 'addr=' + encodeURIComponent(addr) + '&code=' + encodeURIComponent(code));
-    out('PC collegato: ' + (peer.name || addr));
+    out(tf('pcAdded', {name: peer.name || addr}));
     document.getElementById('pcCode').value = '';
     refresh();
-  } catch (e) { out('Errore: ' + e.message); }
+  } catch (e) { out(tf('error', {msg: e.message})); }
 }
 
 async function pcRemove(id, name) {
-  if (!confirm('Scollegare ' + name + '?')) return;
-  try { await api('/api/pc-remove', 'id=' + encodeURIComponent(id)); out('PC rimosso: ' + name); refresh(); }
-  catch (e) { out('Errore: ' + e.message); }
+  if (!confirm(tf('confirmPc', {name: name}))) return;
+  try { await api('/api/pc-remove', 'id=' + encodeURIComponent(id)); out(tf('pcRemoved', {name: name})); refresh(); }
+  catch (e) { out(tf('error', {msg: e.message})); }
 }
 
 async function forget(id, name) {
-  if (!confirm('Dimenticare ' + name + '?')) return;
-  try { await api('/api/forget', 'id=' + encodeURIComponent(id)); out('Dispositivo rimosso: ' + name); refresh(); }
-  catch (e) { out('Errore: ' + e.message); }
+  if (!confirm(tf('confirmDev', {name: name}))) return;
+  try { await api('/api/forget', 'id=' + encodeURIComponent(id)); out(tf('devRemoved', {name: name})); refresh(); }
+  catch (e) { out(tf('error', {msg: e.message})); }
 }
 
 async function togglePause() {
   const paused = document.getElementById('pauseBtn').dataset.paused === '1' ? '0' : '1';
   try { await api('/api/pause', 'paused=' + paused); refresh(); }
-  catch (e) { out('Errore: ' + e.message); }
+  catch (e) { out(tf('error', {msg: e.message})); }
 }
 
 async function btPair() {
-  try { await api('/api/bt-pair');
-    out('Bluetooth attivo per 5 minuti.\nSul tablet: Impostazioni → Bluetooth → {{NAME}} (oppure “Associa Bluetooth” nell’app).');
-  } catch (e) { out('Errore: ' + e.message); }
+  try { await api('/api/bt-pair'); out(tf('btActive', {name: DEVICE_NAME})); }
+  catch (e) { out(tf('error', {msg: e.message})); }
 }
 
 async function service(action) {
-  try { await api('/api/service', 'action=' + action); out('Servizio: ' + action + ' inviato.'); }
-  catch (e) { out('Errore: ' + e.message); }
+  try { await api('/api/service', 'action=' + action); out(tf('serviceSent', {action: action})); }
+  catch (e) { out(tf('error', {msg: e.message})); }
 }
 
 refresh();

@@ -19,6 +19,7 @@ import (
 	"localcomm/internal/clip"
 	"localcomm/internal/config"
 	"localcomm/internal/control"
+	"localcomm/internal/i18n"
 	"localcomm/internal/identity"
 	"localcomm/internal/lan"
 	"localcomm/internal/pairqr"
@@ -28,12 +29,15 @@ import (
 	"localcomm/internal/server"
 )
 
+const version = "0.2.0"
+
 func main() {
 	cfgPath := flag.String("config", config.DefaultPath(), "percorso del file di configurazione")
 	port := flag.Int("port", 0, "porta TCP (override)")
 	flag.Parse()
 
 	logger := log.New(os.Stderr, "localcomm ", log.LstdFlags)
+	lang := i18n.Detect()
 
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
@@ -189,6 +193,7 @@ func main() {
 			})
 		},
 		Name:         cfg.Name,
+		Version:      version,
 		HasBluetooth: false,
 	}, logger)
 	if panelErr != nil {
@@ -204,6 +209,8 @@ func main() {
 	model := &trayModel{
 		cfg:      cfg,
 		srv:      srv,
+		peerMgr:  peerMgr,
+		lang:     lang,
 		panelURL: panelURL,
 		logger:   logger,
 		openPanel: func() {
@@ -260,6 +267,8 @@ func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, s
 type trayModel struct {
 	cfg         *config.Config
 	srv         *server.Server
+	peerMgr     *peerlink.Manager
+	lang        i18n.Lang
 	panelURL    string
 	logger      *log.Logger
 	openPanel   func()
@@ -268,13 +277,11 @@ type trayModel struct {
 }
 
 func (m *trayModel) state() (state, label string, paused bool) {
+	tr := m.lang.Tr
 	if m.cfg.IsPaused() {
-		return "gray", "in pausa", true
+		return "gray", tr("tray.paused"), true
 	}
 	online := m.srv.OnlinePeers()
-	if len(online) == 0 {
-		return "gray", "nessun dispositivo", false
-	}
 	name := ""
 	for _, p := range m.cfg.Snapshot() {
 		if _, ok := online[p.ID]; ok {
@@ -282,10 +289,19 @@ func (m *trayModel) state() (state, label string, paused bool) {
 			break
 		}
 	}
-	if name == "" {
-		name = "dispositivo"
+	if name == "" && m.peerMgr != nil {
+		pcOnline := m.peerMgr.Online()
+		for _, p := range m.cfg.SnapshotPCPeers() {
+			if pcOnline[p.ID] {
+				name = p.Name
+				break
+			}
+		}
 	}
-	return "green", "connesso a " + name, false
+	if name == "" {
+		return "gray", tr("tray.none"), false
+	}
+	return "green", tr("tray.connected") + name, false
 }
 
 func fatal(logger *log.Logger, format string, args ...any) {

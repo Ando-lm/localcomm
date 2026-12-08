@@ -353,6 +353,7 @@ func runDaemon(cfgPath string, debug bool) error {
 			})
 		},
 		Name:         cfg.Name,
+		Version:      version,
 		HasBluetooth: true,
 	}, logger)
 	if panelErr != nil {
