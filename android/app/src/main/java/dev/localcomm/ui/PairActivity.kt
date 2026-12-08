@@ -122,7 +122,7 @@ class PairActivity : Activity() {
         manual.addView(Ui.label(this, "INDIRIZZO DEL COMPUTER", 11f, Ui.MUTED, bold = true))
         manual.addView(Ui.spacing(this, 10))
         addressField = EditText(this).apply {
-            hint = "es. 192.168.1.99:45870"
+            hint = "es. 192.168.1.42:45870"
             textSize = 15f
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT
@@ -190,7 +190,7 @@ class PairActivity : Activity() {
         val code = codeField.text.toString().trim()
         val target = parseAddress(address)
         if (target == null) {
-            statusText.text = "Indirizzo non valido: usa la forma 192.168.1.99:45870"
+            statusText.text = "Indirizzo non valido: usa la forma 192.168.1.42:45870"
             return
         }
         if (Client.normalizeCode(code).length < 6) {

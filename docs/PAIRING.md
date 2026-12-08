@@ -33,7 +33,7 @@ Compare un codice di 9 caratteri, valido 2 minuti:
 1. Apri **Localcomm** sul tablet.
 2. Tocca **Accoppia un computer**.
 3. Il tablet cerca i computer sulla rete: tocca quello giusto.
-   In alternativa inserisci a mano `IP:porta` (es. `192.168.1.99:45870`).
+   In alternativa inserisci a mano `IP:porta` (es. `192.168.1.42:45870`).
 4. Inserisci il codice e tocca **Accoppia**.
 
 Il codice contiene solo lettere maiuscole e cifre, senza caratteri ambigui

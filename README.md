@@ -39,6 +39,12 @@ account e senza aprire l'app ogni volta.
 | Shizuku (A→L automatico) | 🔜 fase 3 |
 | Fallback Bluetooth | 🔜 fase 5 |
 
+## Screenshot
+
+| App Android | Stati dell'icona |
+|---|---|
+| ![App Android](docs/screenshots/android.png) | ![Icone](docs/screenshots/tray-states.png) |
+
 ## Struttura
 
 ```
