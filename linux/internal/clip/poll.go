@@ -238,6 +238,8 @@ type Backend struct {
 
 // Detect picks the best available toolchain for the current session.
 func Detect() (Backend, error) {
+	ensureDisplayEnvironment()
+
 	wayland := os.Getenv("WAYLAND_DISPLAY") != ""
 	display := os.Getenv("DISPLAY") != ""
 	_, hasWl := lookPath("wl-paste")
@@ -257,6 +259,39 @@ func Detect() (Backend, error) {
 		return Backend{Name: "x11", Tool: x11Tool{}, Reason: "X11 session"}, nil
 	}
 	return Backend{}, errors.New("no supported clipboard backend found (need wl-clipboard for Wayland or xclip for X11)")
+}
+
+// ensureDisplayEnvironment fills WAYLAND_DISPLAY and DISPLAY when the daemon
+// was started by systemd without the graphical session environment.
+func ensureDisplayEnvironment() {
+	if os.Getenv("WAYLAND_DISPLAY") == "" {
+		if name := findWaylandSocket(); name != "" {
+			_ = os.Setenv("WAYLAND_DISPLAY", name)
+		}
+	}
+	if os.Getenv("DISPLAY") == "" {
+		if _, err := os.Stat("/tmp/.X11-unix/X0"); err == nil {
+			_ = os.Setenv("DISPLAY", ":0")
+		}
+	}
+}
+
+func findWaylandSocket() string {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		return ""
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, "wayland-") && !strings.HasSuffix(name, ".lock") {
+			return name
+		}
+	}
+	return ""
 }
 
 func mimeOf(c Clip) string {
