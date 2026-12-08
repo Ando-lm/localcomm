@@ -247,9 +247,10 @@ const page = `<!doctype html>
   .sub { color: #8a91a3; margin-bottom: 24px; }
   .card { background: #171a21; border-radius: 18px; padding: 18px 20px; margin-bottom: 14px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 8px; }
-  .green { background: #43d17a; } .blue { background: #3b82f6; }
-  .gray { background: #8a91a3; } .red { background: #ff5c5c; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .dot.green { background: #43d17a; } .dot.blue { background: #3b82f6; }
+  .dot.gray { background: #8a91a3; } .dot.red { background: #ff5c5c; }
+  .dots { display: inline-flex; gap: 4px; margin-right: 8px; vertical-align: middle; }
   .muted { color: #8a91a3; font-size: 13px; }
   .upper { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; }
   button { background: #1f232c; color: #f2f4f8; border: 1px solid #2a2f3a;
@@ -270,6 +271,7 @@ const page = `<!doctype html>
   code { background: #1f232c; padding: 3px 7px; border-radius: 6px; }
   #qrWrap { display: none; margin-top: 12px; }
   #qr { width: 220px; height: 220px; background: #fff; padding: 8px; border-radius: 12px; }
+  .hint { margin-top: 14px; }
 </style>
 </head>
 <body>
@@ -292,11 +294,18 @@ const page = `<!doctype html>
     </div>
     <div id="out" style="margin-top:12px"></div>
     <div id="qrWrap"><img id="qr" alt="QR"></div>
+    <div class="muted hint" data-i18n="hint">Tip: copy on one device and paste on the other.</div>
   </div>
 
   <div class="card">
-    <div class="muted upper" data-i18n="pcPaired">Paired PCs</div>
-    <div id="pcs"></div>
+    <div class="muted upper" data-i18n="pairedAll">Paired PCs and devices</div>
+    <div id="paired"></div>
+  </div>
+
+  <div class="card">
+    <div class="muted upper" data-i18n="netFound">Computers found on the network</div>
+    <div id="found"><div class="muted" style="padding-top:10px" data-i18n="searching">Searching…</div></div>
+    <div class="muted" style="margin-top:8px" data-i18n="legend">Green: reachable on the local network. Blue: Bluetooth available.</div>
   </div>
 
   <div class="card">
@@ -304,20 +313,6 @@ const page = `<!doctype html>
     <input id="pcAddr" placeholder="192.168.1.42:45870" autocomplete="off">
     <input id="pcCode" data-i18n-ph="codePh" placeholder="code shown on the other PC" autocomplete="off">
     <div class="actions"><button class="primary" onclick="pcAdd()" data-i18n="connect">Connect</button></div>
-  </div>
-
-  <div class="card">
-    <div class="muted upper" data-i18n="devices">Devices</div>
-    <div id="peers"></div>
-  </div>
-
-  <div class="card">
-    <div class="muted" data-i18n="hint">Tip: copy on one device and paste on the other.</div>
-  </div>
-
-  <div class="card">
-    <div class="muted upper" data-i18n="net">Computers on the network</div>
-    <div id="found"><div class="muted" style="padding-top:10px" data-i18n="searching">Searching…</div></div>
   </div>
 </main>
 <script>
@@ -328,14 +323,15 @@ const TEXTS = {
     sub: "Appunti condivisi tra i tuoi dispositivi.",
     pair: "Accoppia dispositivo", qr: "Mostra QR", pause: "Pausa", resume: "Riprendi",
     bt: "Associa Bluetooth…", service: "Riavvia servizio",
-    pcPaired: "PC accoppiati", connectPc: "Collega un PC",
-    codePh: "codice mostrato sull'altro PC", connect: "Collega",
-    devices: "Dispositivi", net: "Computer sulla rete",
-    searching: "Ricerca in corso…", noNet: "Nessun computer trovato. Inserisci l'indirizzo a mano.",
-    use: "usa", noDevices: "Nessun dispositivo accoppiato.", noPcs: "Nessun PC collegato.",
+    pairedAll: "PC e dispositivi accoppiati", netFound: "Computer individuati in rete",
+    connectPc: "Collega un PC", codePh: "codice mostrato sull'altro PC", connect: "Collega",
+    searching: "Ricerca in corso…", legend: "Verde: raggiungibile sulla rete locale. Blu: Bluetooth disponibile.",
+    noNet: "Nessun computer individuato. Inserisci l'indirizzo a mano.",
+    use: "usa", noPaired: "Nessun PC o dispositivo accoppiato.",
     none: "Nessun dispositivo collegato", pausedState: "In pausa",
     wifiOk: "Connesso · Wi-Fi", btOk: "Connesso · Bluetooth", off: "Servizio non attivo",
-    online: "online", offline: "offline", tablet: "tablet", device: "dispositivo", forget: "Dimentica",
+    online: "online", offline: "offline", tablet: "tablet", pc: "PC", device: "dispositivo",
+    wifi: "Wi-Fi", bluetooth: "Bluetooth", forget: "Dimentica",
     computer: "Computer: ", clipboard: "clipboard: ",
     pairMsg: "Codice: {code}  (valido fino alle {until})\nSul dispositivo da accoppiare (tablet o altro PC): inserisci il codice, oppure scansiona il QR.",
     needPc: "Inserisci indirizzo e codice del PC.",
@@ -345,20 +341,21 @@ const TEXTS = {
     error: "Errore: {msg}",
     btActive: "Bluetooth attivo per 5 minuti.\nSul tablet: Impostazioni → Bluetooth → {name} (oppure “Associa Bluetooth” nell’app).",
     serviceSent: "Servizio: {action} inviato.",
-    hint: "Suggerimento: copia su un dispositivo e incolla sull'altro. Dal tablet usa “Invia appunti” nella notifica. Se il Wi-Fi manca, il fallback Bluetooth deve essere associato una volta."
+    hint: "Suggerimento: copia su un dispositivo e incolla sull'altro. Dal tablet usa “Invia appunti” nella notifica."
   },
   en: {
     sub: "Clipboard shared across your devices.",
     pair: "Pair a device", qr: "Show QR", pause: "Pause", resume: "Resume",
     bt: "Pair Bluetooth…", service: "Restart service",
-    pcPaired: "Paired PCs", connectPc: "Connect a PC",
-    codePh: "code shown on the other PC", connect: "Connect",
-    devices: "Devices", net: "Computers on the network",
-    searching: "Searching…", noNet: "No computer found. Enter the address by hand.",
-    use: "use", noDevices: "No paired devices.", noPcs: "No connected PC.",
+    pairedAll: "Paired PCs and devices", netFound: "Computers found on the network",
+    connectPc: "Connect a PC", codePh: "code shown on the other PC", connect: "Connect",
+    searching: "Searching…", legend: "Green: reachable on the local network. Blue: Bluetooth available.",
+    noNet: "No computer found. Enter the address by hand.",
+    use: "use", noPaired: "No paired PC or device.",
     none: "No device connected", pausedState: "Paused",
     wifiOk: "Connected · Wi-Fi", btOk: "Connected · Bluetooth", off: "Service not running",
-    online: "online", offline: "offline", tablet: "tablet", device: "device", forget: "Forget",
+    online: "online", offline: "offline", tablet: "tablet", pc: "PC", device: "device",
+    wifi: "Wi-Fi", bluetooth: "Bluetooth", forget: "Forget",
     computer: "Computer: ", clipboard: "clipboard: ",
     pairMsg: "Code: {code}  (valid until {until})\nOn the device to pair (tablet or another PC): enter the code, or scan the QR.",
     needPc: "Enter the PC address and code.",
@@ -368,7 +365,7 @@ const TEXTS = {
     error: "Error: {msg}",
     btActive: "Bluetooth active for 5 minutes.\nOn the tablet: Settings → Bluetooth → {name} (or “Pair Bluetooth” in the app).",
     serviceSent: "Service: {action} sent.",
-    hint: "Tip: copy on one device and paste on the other. On the tablet use “Send clipboard” in the notification. If Wi-Fi is unavailable, pair Bluetooth once (button above and confirm on the tablet)."
+    hint: "Tip: copy on one device and paste on the other. On the tablet use “Send clipboard” in the notification."
   }
 };
 const t = (k) => (TEXTS[LANG] && TEXTS[LANG][k]) || TEXTS.en[k] || k;
@@ -413,61 +410,41 @@ async function refresh() {
     document.getElementById('detail').textContent = t('computer') + (s.name || '—') + ' · ' + (s.device_id || '');
     document.getElementById('pauseBtn').textContent = s.paused ? t('resume') : t('pause');
     document.getElementById('pauseBtn').dataset.paused = s.paused ? '1' : '0';
-    const devices = s.peers || [];
-    const isPC = (p) => p.platform && p.platform !== 'android';
-    renderDevices(devices.filter(p => !isPC(p)));
-    const pcs = (s.pc_peers || []).map(p => ({ ...p, fromDevice: false }));
-    for (const p of devices.filter(isPC)) pcs.push({ ...p, fromDevice: true });
-    renderPCs(pcs);
+    renderPaired(s);
   } catch (e) {
     document.getElementById('state').textContent = t('off');
     document.getElementById('dot').className = 'dot red';
   }
 }
 
-function renderDevices(peers) {
-  const box = document.getElementById('peers');
+function renderPaired(s) {
+  const box = document.getElementById('paired');
+  const items = [];
+  for (const p of s.pc_peers || []) items.push({ ...p, kind: 'pc', action: 'pc' });
+  for (const p of s.peers || []) {
+    const isPC = p.platform && p.platform !== 'android';
+    items.push({ ...p, kind: isPC ? 'pc' : (p.platform === 'android' ? 'tablet' : 'device'), action: 'dev' });
+  }
   box.innerHTML = '';
-  if (peers.length === 0) {
-    box.innerHTML = '<div class="muted" style="padding-top:10px">' + t('noDevices') + '</div>';
+  if (items.length === 0) {
+    box.innerHTML = '<div class="muted" style="padding-top:10px">' + t('noPaired') + '</div>';
     return;
   }
-  for (const p of peers) {
-    const kind = p.platform === 'android' ? t('tablet') : (p.platform || t('device'));
-    const transport = p.online ? (p.transport === 'bt' ? ' · Bluetooth' : ' · Wi-Fi') : '';
+  for (const p of items) {
+    const transport = p.action === 'dev'
+      ? (p.online ? (p.transport === 'bt' ? ' · ' + t('bluetooth') : ' · ' + t('wifi')) : '')
+      : (p.addr ? ' · ' + p.addr : '');
+    const kind = t(p.kind);
     const div = document.createElement('div');
     div.className = 'peer';
     div.innerHTML = '<div><strong></strong><div class="muted"></div></div>';
     div.querySelector('strong').textContent = p.name;
-    div.querySelector('.muted').textContent = (p.online ? t('online') : t('offline')) + transport + ' · ' + kind + ' · ' + p.id;
+    div.querySelector('.muted').textContent =
+      (p.online ? t('online') : t('offline')) + transport + ' · ' + kind + ' · ' + p.id;
     const b = document.createElement('button');
     b.className = 'danger';
     b.textContent = t('forget');
-    b.onclick = () => forget(p.id, p.name);
-    div.appendChild(b);
-    box.appendChild(div);
-  }
-}
-
-function renderPCs(pcs) {
-  const box = document.getElementById('pcs');
-  box.innerHTML = '';
-  if (pcs.length === 0) {
-    box.innerHTML = '<div class="muted" style="padding-top:10px">' + t('noPcs') + '</div>';
-    return;
-  }
-  for (const p of pcs) {
-    const platform = p.platform && p.platform !== 'android' ? ' · ' + p.platform : '';
-    const where = p.fromDevice ? '' : (p.addr ? ' · ' + p.addr : '');
-    const div = document.createElement('div');
-    div.className = 'peer';
-    div.innerHTML = '<div><strong></strong><div class="muted"></div></div>';
-    div.querySelector('strong').textContent = p.name;
-    div.querySelector('.muted').textContent = (p.online ? t('online') : t('offline')) + where + platform + ' · ' + p.id;
-    const b = document.createElement('button');
-    b.className = 'danger';
-    b.textContent = t('forget');
-    b.onclick = () => p.fromDevice ? forget(p.id, p.name) : pcRemove(p.id, p.name);
+    b.onclick = () => p.action === 'dev' ? forget(p.id, p.name) : pcRemove(p.id, p.name);
     div.appendChild(b);
     box.appendChild(div);
   }
@@ -486,10 +463,29 @@ async function refreshFound() {
       const div = document.createElement('div');
       div.className = 'found';
       div.innerHTML = '<div><strong></strong><div class="muted"></div></div><span class="muted"></span>';
-      div.querySelector('strong').textContent = h.name;
+      const strong = div.querySelector('strong');
+      const dots = document.createElement('span');
+      dots.className = 'dots';
+      if (h.lan) {
+        const d = document.createElement('span');
+        d.className = 'dot green';
+        d.title = t('wifi');
+        dots.appendChild(d);
+      }
+      if (h.bluetooth) {
+        const d = document.createElement('span');
+        d.className = 'dot blue';
+        d.title = t('bluetooth');
+        dots.appendChild(d);
+      }
+      strong.appendChild(dots);
+      strong.appendChild(document.createTextNode(h.name));
       div.querySelector('.muted').textContent = h.addr + (h.platform ? ' · ' + h.platform : '');
-      div.querySelector('span').textContent = t('use');
-      div.onclick = () => { document.getElementById('pcAddr').value = h.addr; document.getElementById('pcCode').focus(); };
+      div.querySelector('span.muted').textContent = t('use');
+      div.onclick = () => {
+        document.getElementById('pcAddr').value = h.addr;
+        document.getElementById('pcCode').focus();
+      };
       box.appendChild(div);
     }
   } catch (e) {

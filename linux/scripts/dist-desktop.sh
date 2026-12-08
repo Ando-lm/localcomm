@@ -109,10 +109,19 @@ if [ "$(uname -s)" = "Darwin" ]; then
 </dict>
 </plist>
 PLIST
-    # Ad-hoc signature: needed for a stable identity in the macOS privacy
-    # prompts (Local Network / notifications). A Developer ID is still needed
-    # for distribution outside your own Mac.
-    codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+    # Code signature. Set LOCALCOMM_CODESIGN_IDENTITY (and optionally
+    # LOCALCOMM_CODESIGN_KEYCHAIN) to sign with a stable self-signed
+    # certificate, so macOS keeps the Local Network permission across builds.
+    # Without it, an ad-hoc signature is used.
+    if [ -n "${LOCALCOMM_CODESIGN_IDENTITY:-}" ]; then
+        KEYCHAIN_ARG=""
+        if [ -n "${LOCALCOMM_CODESIGN_KEYCHAIN:-}" ]; then
+            KEYCHAIN_ARG="--keychain ${LOCALCOMM_CODESIGN_KEYCHAIN}"
+        fi
+        codesign --force --deep --sign "${LOCALCOMM_CODESIGN_IDENTITY}" $KEYCHAIN_ARG "$APP" >/dev/null 2>&1 || true
+    else
+        codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+    fi
     pack "$DIST/localcomm-desktop-$VERSION-macos-arm64.zip" "Localcomm.app"
     sha "$DIST/localcomm-desktop-$VERSION-macos-arm64.zip"
 

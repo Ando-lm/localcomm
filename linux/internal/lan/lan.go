@@ -52,6 +52,8 @@ type Hub struct {
 	Addr        string `json:"addr"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Platform    string `json:"platform,omitempty"`
+	LAN         bool   `json:"lan"`
+	Bluetooth   string `json:"bluetooth,omitempty"`
 }
 
 // Browser keeps the set of hubs announced on the local network.
@@ -133,6 +135,8 @@ func (b *Browser) upsert(e *zeroconf.ServiceEntry) {
 		Addr:        net.JoinHostPort(ip, strconv.Itoa(e.Port)),
 		Fingerprint: txtValue(e, "fp"),
 		Platform:    txtValue(e, "os"),
+		LAN:         true,
+		Bluetooth:   txtValue(e, "bt"),
 	}
 	b.mu.Lock()
 	b.hubs[id] = hub

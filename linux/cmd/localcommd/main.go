@@ -264,6 +264,7 @@ func runDaemon(cfgPath string, debug bool) error {
 		"name=" + cfg.Name,
 		"fp=" + ident.Fingerprint,
 		"os=linux",
+		"bt=" + btAddress,
 		"v=1",
 	}
 	mdns, err := zeroconf.Register("localcomm-"+cfg.DeviceID, "_localcomm._tcp", "local.", cfg.Port, txt, nil)
