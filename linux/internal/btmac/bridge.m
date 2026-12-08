@@ -93,23 +93,33 @@ int lcbt_start(const char *name, int *channelOut) {
     @autoreleasepool {
         NSString *serviceName = name ? [NSString stringWithUTF8String:name] : @"Localcomm";
         BluetoothRFCOMMChannelID channel = 3;
-        NSData *uuid16Data(uint16_t v) {
+        NSDictionary *(^el)(int, NSDictionary *) = ^NSDictionary *(int type, NSDictionary *value) {
+            NSMutableDictionary *d = [NSMutableDictionary dictionary];
+            d[@"DataElementType"] = @(type);
+            [d addEntriesFromDictionary:value];
+            return d;
+        };
+        NSDictionary *(^uuidEl)(uint16_t) = ^NSDictionary *(uint16_t v) {
             uint8_t b[2] = {(uint8_t)(v >> 8), (uint8_t)v};
-            return [NSData dataWithBytes:b length:2];
-        }
-        NSData *uintData(const void *bytes, NSUInteger len) {
-            return [NSData dataWithBytes:bytes length:len];
-        }
-        uint16_t base = 0x0100, lang = 0x656E, enc = 0x006A, ver = 0x0102;
-        uint8_t chByte = (uint8_t)channel;
+            return el(3, @{@"DataElementValue": [NSData dataWithBytes:b length:2]});
+        };
+        NSDictionary *(^seqEl)(NSArray *) = ^NSDictionary *(NSArray *items) {
+            return el(6, @{@"DataElementValue": items});
+        };
+        NSDictionary *(^uint8El)(uint8_t) = ^NSDictionary *(uint8_t v) {
+            return el(1, @{@"DataElementSize": @(1), @"DataElementValue": @(v)});
+        };
+        NSDictionary *(^uint16El)(uint16_t) = ^NSDictionary *(uint16_t v) {
+            return el(1, @{@"DataElementSize": @(2), @"DataElementValue": @(v)});
+        };
         NSDictionary *dict = @{
-            @"0001": @[ uuid16Data(0x1101) ],
-            @"0004": @[ @[ uuid16Data(0x0100) ],
-                        @[ uuid16Data(0x0003), uintData(&chByte, 1) ] ],
-            @"0005": @[ uuid16Data(0x1002) ],
-            @"0006": @[ uintData(&lang, 2), uintData(&enc, 2), uintData(&base, 2) ],
-            @"0009": @[ @[ uuid16Data(0x1101), uintData(&ver, 2) ] ],
-            @"0100": serviceName,
+            @"0001": seqEl(@[ uuidEl(0x1101) ]),
+            @"0004": seqEl(@[ seqEl(@[ uuidEl(0x0100) ]),
+                              seqEl(@[ uuidEl(0x0003), uint8El(channel) ]) ]),
+            @"0005": seqEl(@[ uuidEl(0x1002) ]),
+            @"0006": seqEl(@[ uint16El(0x656E), uint16El(0x006A), uint16El(0x0100) ]),
+            @"0009": seqEl(@[ seqEl(@[ uuidEl(0x1101), uint16El(0x0102) ]) ]),
+            @"0100": el(4, @{@"DataElementValue": serviceName}),
         };
         IOBluetoothSDPServiceRecord *record = [IOBluetoothSDPServiceRecord publishedServiceRecordWithDictionary:dict];
         if (!record) return -1;
