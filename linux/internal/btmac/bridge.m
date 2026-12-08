@@ -1,6 +1,8 @@
 #import <Foundation/Foundation.h>
 #import <IOBluetooth/IOBluetooth.h>
 #import <IOBluetooth/IOBluetoothUserLib.h>
+
+extern IOReturn IOBluetoothAddServiceDict(CFDictionaryRef serviceDict, IOBluetoothSDPServiceRecordRef *serviceRecord);
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
