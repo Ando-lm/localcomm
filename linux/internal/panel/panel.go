@@ -100,9 +100,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			style = ""
 		}
 		body := strings.Replace(page, "{{BT_STYLE}}", style, 1)
-		body = strings.Replace(body, "{{NAME}}", s.actions.Name, 1)
-		body = strings.Replace(body, "{{LANG}}", string(s.lang), 1)
-		body = strings.Replace(body, "{{VERSION}}", s.actions.Version, 1)
+		body = strings.ReplaceAll(body, "{{NAME}}", s.actions.Name)
+		body = strings.ReplaceAll(body, "{{LANG}}", string(s.lang))
+		body = strings.ReplaceAll(body, "{{VERSION}}", s.actions.Version)
 		_, _ = w.Write([]byte(body))
 	case "/api/status":
 		s.writeJSON(w, s.actions.Status())
@@ -297,7 +297,10 @@ const page = `<!doctype html>
   <div class="card">
     <div class="muted upper" data-i18n="pcPaired">Paired PCs</div>
     <div id="pcs"></div>
-    <div class="muted upper" style="margin-top:16px" data-i18n="connectPc">Connect a PC</div>
+  </div>
+
+  <div class="card">
+    <div class="muted upper" data-i18n="connectPc">Connect a PC</div>
     <input id="pcAddr" placeholder="192.168.1.42:45870" autocomplete="off">
     <input id="pcCode" data-i18n-ph="codePh" placeholder="code shown on the other PC" autocomplete="off">
     <div class="actions"><button class="primary" onclick="pcAdd()" data-i18n="connect">Connect</button></div>
