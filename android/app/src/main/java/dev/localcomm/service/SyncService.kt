@@ -58,6 +58,7 @@ class SyncService : Service() {
 
     @Volatile private var running = false
     @Volatile private var client: Transport? = null
+    private val lastInbound = java.util.concurrent.atomic.AtomicLong(0)
     private var worker: Thread? = null
     private var probeThread: Thread? = null
     @Volatile private var preferredNotified = false
@@ -238,7 +239,6 @@ class SyncService : Service() {
                     Log.i(TAG, "bt: tentativo verso ${profile.btAddr} (${profile.name})")
                     try {
                         val bt = connectBluetooth(profile.btAddr)
-                        bt.setReadTimeout(20_000)
                         val welcome = Handshake.hello(bt, cfg.deviceId, profile.secret)
                         selected = applyWelcome(profile, welcome)
                         connection = bt
@@ -267,6 +267,7 @@ class SyncService : Service() {
             val profile = selected
             cfg.markUsed(profile.id)
             client = active
+            startKeepAlive(active)
             SyncState.set(SyncState.Status.CONNECTED, server = profile.name, transport = active.kind)
             if (profile.id == cfg.preferredId) {
                 preferredNotified = false
@@ -416,6 +417,7 @@ class SyncService : Service() {
             try {
                 val message = connection.read()
                 lastSeen = System.currentTimeMillis()
+                lastInbound.set(lastSeen)
                 when (message.optString("t")) {
                     "clip" -> handleClip(connection, message)
                     "ping" -> runCatching { connection.send(JSONObject().put("t", "pong")) }
@@ -427,6 +429,36 @@ class SyncService : Service() {
                 runCatching { connection.send(JSONObject().put("t", "ping")) }
             }
         }
+    }
+
+    /**
+     * Sends a ping every 20s and closes the connection if nothing arrives for
+     * 70s. Needed on Bluetooth, where reads are blocking and there is no
+     * socket timeout; it also keeps the server's read deadline satisfied.
+     */
+    private fun startKeepAlive(connection: Transport) {
+        lastInbound.set(System.currentTimeMillis())
+        Thread({
+            while (running && client === connection) {
+                try {
+                    Thread.sleep(20_000)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+                if (!running || client !== connection) return@Thread
+                try {
+                    connection.send(JSONObject().put("t", "ping"))
+                } catch (_: Throwable) {
+                    runCatching { connection.close() }
+                    return@Thread
+                }
+                if (System.currentTimeMillis() - lastInbound.get() > 70_000) {
+                    Log.w(TAG, "keepalive: nessuna risposta, chiudo")
+                    runCatching { connection.close() }
+                    return@Thread
+                }
+            }
+        }, "localcomm-keepalive").apply { isDaemon = true }.start()
     }
 
     private fun handleClip(connection: Transport, message: JSONObject) {
