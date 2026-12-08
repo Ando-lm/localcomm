@@ -29,6 +29,12 @@ func trayReady(ctx context.Context, model *trayModel) {
 	systray.AddSeparator()
 	quitItem := systray.AddMenuItem(tr("tray.quit"), "")
 
+	// Start Bluetooth now that the GUI run loop is active (required by
+	// IOBluetooth to publish the SDP service).
+	if model.startBT != nil {
+		model.startBT()
+	}
+
 	// First run: no devices yet, open the panel so the pairing code is one
 	// click away.
 	if len(model.cfg.Snapshot()) == 0 && len(model.cfg.SnapshotPCPeers()) == 0 {

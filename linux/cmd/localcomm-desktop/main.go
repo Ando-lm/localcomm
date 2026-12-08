@@ -122,9 +122,8 @@ func main() {
 	defer cancel()
 	peerMgr.Start(ctx)
 
-	if btServe != nil {
-		btServe(ctx, func(conn net.Conn) { srv.Accept(conn, "bt") })
-	}
+	// The Bluetooth server is started from the tray callback (once the
+	// macOS run loop is active); see trayReady.
 
 	if err := provider.Start(ctx, func(c clip.Clip) {
 		if cfg.IsPaused() {
@@ -237,6 +236,11 @@ func main() {
 		},
 		quit: cancel,
 	}
+	if btServe != nil {
+		model.startBT = func() {
+			btServe(ctx, func(conn net.Conn) { srv.Accept(conn, "bt") })
+		}
+	}
 
 	runTray(ctx, model)
 
@@ -287,6 +291,7 @@ type trayModel struct {
 	openPanel   func()
 	togglePause func()
 	quit        func()
+	startBT     func()
 }
 
 func (m *trayModel) state() (state, label string, paused bool) {
