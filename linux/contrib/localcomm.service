@@ -1,0 +1,17 @@
+[Unit]
+Description=Localcomm - condivisione appunti con Android
+Documentation=file://%h/.local/share/localcomm/README.md
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/localcommd run
+Restart=on-failure
+RestartSec=3
+# Il demone ha bisogno del bus di sessione e del display dell'utente.
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+PassEnvironment=WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP DBUS_SESSION_BUS_ADDRESS
+
+[Install]
+WantedBy=graphical-session.target

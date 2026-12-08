@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Localcomm</string>
+    <string name="process_text_label">Invia a Linux</string>
+    <string name="share_label">Invia a Linux</string>
+</resources>

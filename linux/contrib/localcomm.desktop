@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Localcomm
+Comment=Condivisione appunti con Android
+Exec=sh -c "exec \"$HOME/.local/bin/localcommd\" run"
+Terminal=false
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel

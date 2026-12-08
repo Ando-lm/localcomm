@@ -1,0 +1,166 @@
+# Localcomm
+
+Condivisione degli appunti tra **Linux** e **Android** senza cloud, senza
+account e senza aprire l'app ogni volta.
+
+- **Linux → Android è automatico**: copi sul PC e il contenuto è già nel
+  clipboard del telefono. Fai long-press → Incolla, come su iPhone/Mac.
+- **Android → Linux**: seleziona il testo e tocca **Invia a Linux** nel menu di
+  selezione, oppure usa **Condividi**. (La modalità completamente automatica
+  con Shizuku è la prossima fase.)
+- Testo e immagini, connessione cifrata TLS 1.3, scoperta mDNS, pairing con
+  codice monouso.
+
+```
+┌──────────────────────── Linux ────────────────────────┐
+│  wl-clipboard / xclip / Klipper                       │
+│        ⇅                                              │
+│  localcommd (Go)  ── mDNS ── TLS 1.3 ── hub multi-peer│
+└──────────────────────────┬────────────────────────────┘
+                           │  LAN
+┌──────────────────────────┴─────────────────── Android ─┐
+│  SyncService (foreground connectedDevice)              │
+│  ClipboardManager (scrittura sempre permessa)          │
+│  PROCESS_TEXT + share sheet (invio manuale)            │
+└────────────────────────────────────────────────────────┘
+```
+
+## Stato
+
+| Componente | Stato |
+|---|---|
+| Demone Linux (Go, Wayland/X11/Klipper) | ✅ funzionante |
+| Sync testo e immagini L→A | ✅ |
+| Sync testo A→L via PROCESS_TEXT / share | ✅ |
+| Pairing con codice + TLS pinnato | ✅ |
+| mDNS multi-dispositivo | ✅ |
+| Shizuku (A→L automatico) | 🔜 fase 3 |
+| Fallback Bluetooth | 🔜 fase 5 |
+
+## Struttura
+
+```
+Localcomm/
+├── linux/        demone Go (localcommd) + client di test (lctest)
+├── android/      app Kotlin senza dipendenze esterne
+├── docs/         PROTOCOL.md, PAIRING.md, MAGICOS-NOTES.md
+└── Makefile
+```
+
+## Installazione
+
+### Linux
+
+Requisiti: Go 1.22+, `wl-clipboard` (Wayland) oppure `xclip` (X11).
+
+```bash
+cd linux
+go build -o bin/localcommd ./cmd/localcommd
+./bin/localcommd run
+```
+
+Per installarlo come servizio utente:
+
+```bash
+./linux/scripts/install.sh
+```
+
+Apri la porta se hai un firewall:
+
+```bash
+sudo ufw allow 45870/tcp
+# oppure
+sudo firewall-cmd --add-port=45870/tcp --permanent && sudo firewall-cmd --reload
+```
+
+### Android
+
+```bash
+cd android
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk ./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+L'app non usa AndroidX né altre dipendenze: solo la piattaforma Android.
+
+## Uso
+
+1. Avvia il demone: `localcommd run` (o `systemctl --user start localcomm`).
+2. Genera un codice: `localcommd pair`.
+3. Sul tablet apri **Localcomm** → **Accoppia un computer** → scegli il PC →
+   inserisci il codice.
+4. Copia su Linux: il testo è già pronto da incollare sul tablet.
+5. Dal tablet: seleziona il testo → **Invia a Linux**; oppure Condividi.
+
+Dettagli in [docs/PAIRING.md](docs/PAIRING.md).
+
+## Comandi
+
+```
+localcommd run              avvia il demone
+localcommd pair [minuti]    apre una finestra di accoppiamento (default 2)
+localcommd status           stato, backend clipboard, dispositivi online
+localcommd pause | resume   sospende o riattiva la sincronizzazione
+```
+
+## Configurazione
+
+`~/.config/localcomm/config.json`:
+
+```json
+{
+  "name": "CachyOS",
+  "port": 45870,
+  "clipboard": "auto",
+  "poll_ms": 450,
+  "sync_images": true,
+  "max_image_mb": 16,
+  "peers": []
+}
+```
+
+`clipboard` accetta `auto`, `wayland`, `x11`, `klipper`.
+Con `auto` viene usato Klipper (KDE) come sorgente di eventi e `wl-clipboard`
+per leggere/scrivere i contenuti; su altri desktop si usa il polling.
+
+## Sicurezza
+
+- Nessun cloud, nessun account: i dati restano sulla LAN.
+- TLS 1.3 con certificato self-signed e **fingerprint pinnato**.
+- Il codice di accoppiamento non viaggia mai in chiaro: HMAC + segreto cifrato
+  con una chiave derivata dal codice (PBKDF2, 100k iterazioni).
+- Finestra di accoppiamento di 2 minuti, massimo 5 tentativi.
+- Limiti: testo 1 MiB, immagini 16 MiB.
+
+Dettagli in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Limiti noti
+
+- **Android 10+** vieta la lettura del clipboard in background alle app normali:
+  per l'invio automatico serve Shizuku (o root). La baseline con
+  `PROCESS_TEXT`/share funziona ovunque senza permessi speciali.
+- **HONOR Photos** non copia le foto nel clipboard di sistema: usa lo share
+  sheet. Vedi [docs/MAGICOS-NOTES.md](docs/MAGICOS-NOTES.md).
+- MagicOS/HyperOS/One UI chiudono i servizi in background: disattiva
+  l'ottimizzazione batteria e abilita l'avvio automatico.
+- Il clipboard non viene sincronizzato a dispositivo bloccato (limite Android).
+- Il fallback Bluetooth non è ancora implementato: al momento serve la stessa
+  rete locale.
+
+## Sviluppo
+
+Client di test (utile come riferimento per il protocollo):
+
+```bash
+cd linux
+go build -o bin/lctest ./cmd/lctest
+./bin/lctest -mode pair -addr 127.0.0.1:45870 -fp "$(./bin/localcommd status | awk '/fingerprint/{print $2}')" \
+  -code "$(./bin/localcommd pair | awk '/Codice/{print $4}')" -text "ciao"
+```
+
+Build:
+
+```bash
+make build   # demone
+make apk     # APK debug
+```

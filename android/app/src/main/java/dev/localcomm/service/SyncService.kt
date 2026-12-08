@@ -1,0 +1,421 @@
+package dev.localcomm.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import dev.localcomm.Config
+import dev.localcomm.R
+import dev.localcomm.clip.ClipboardWriter
+import dev.localcomm.proto.Client
+import dev.localcomm.proto.Crypto
+import dev.localcomm.ui.MainActivity
+import org.json.JSONObject
+import java.io.IOException
+import java.io.InputStream
+import java.net.SocketTimeoutException
+import java.util.ArrayDeque
+import java.util.concurrent.Executors
+import kotlin.math.min
+
+/**
+ * Keeps an encrypted connection to the desktop and mirrors clips in both
+ * directions. Runs as a `connectedDevice` foreground service, which has no
+ * time limit (unlike `dataSync`).
+ */
+class SyncService : Service() {
+
+    private lateinit var cfg: Config
+    private val main = Handler(Looper.getMainLooper())
+    private val sender = Executors.newSingleThreadExecutor()
+
+    @Volatile private var running = false
+    @Volatile private var client: Client? = null
+    private var worker: Thread? = null
+
+    private val pending = ArrayDeque<JSONObject>()
+    private val pendingLock = Any()
+
+    private val stateListener: () -> Unit = { main.post { updateNotification() } }
+
+    override fun onCreate() {
+        super.onCreate()
+        cfg = Config(this)
+        createChannel()
+        SyncState.addListener(stateListener)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startAsForeground()
+
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SEND_TEXT -> intent.getStringExtra(EXTRA_TEXT)?.let { text ->
+                sender.execute { sendText(text) }
+            }
+            ACTION_SEND_IMAGE -> (intent.getParcelableExtra(EXTRA_URI) as? Uri)?.let { uri ->
+                sender.execute { sendImage(uri) }
+            }
+            ACTION_RECONNECT -> runCatching { client?.close() }
+        }
+
+        ensureWorker()
+        updateNotification()
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        running = false
+        runCatching { client?.close() }
+        client = null
+        serverThread = null
+        SyncState.removeListener(stateListener)
+        SyncState.reset()
+        sender.shutdownNow()
+        super.onDestroy()
+    }
+
+    @Volatile private var serverThread: Thread? = null
+
+    // -----------------------------------------------------------------------
+    // lifecycle helpers
+    // -----------------------------------------------------------------------
+
+    private fun ensureWorker() {
+        if (worker?.isAlive == true) return
+        running = true
+        worker = Thread({ connectionLoop() }, "localcomm-sync").also {
+            serverThread = it
+            it.start()
+        }
+    }
+
+    private fun startAsForeground() {
+        val notification = buildNotification()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }.onFailure {
+            Log.e(TAG, "impossibile avviare il servizio in primo piano: ${it.message}")
+            stopSelf()
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // connection
+    // -----------------------------------------------------------------------
+
+    private fun connectionLoop() {
+        var backoff = 2_000L
+        while (running) {
+            if (cfg.paused) {
+                SyncState.set(SyncState.Status.PAUSED)
+                sleep(1_000)
+                continue
+            }
+            if (!cfg.paired) {
+                SyncState.set(SyncState.Status.OFF)
+                sleep(1_000)
+                continue
+            }
+            val target = parseAddress(cfg.serverAddr)
+            if (target == null) {
+                SyncState.set(SyncState.Status.ERROR, error = "indirizzo del computer non valido")
+                sleep(5_000)
+                continue
+            }
+
+            SyncState.set(SyncState.Status.CONNECTING)
+            var connection: Client? = null
+            try {
+                connection = Client.connect(target.first, target.second, cfg.serverFp.ifEmpty { null })
+                connection.setReadTimeout(20_000)
+                val name = connection.hello(cfg.deviceId, cfg.secret)
+                if (name.isNotEmpty()) cfg.serverName = name
+                client = connection
+                SyncState.set(SyncState.Status.CONNECTED, server = cfg.serverName)
+                backoff = 2_000
+                flushPending(connection)
+                readLoop(connection)
+            } catch (t: Throwable) {
+                Log.w(TAG, "connessione: ${t.message}")
+                SyncState.set(SyncState.Status.ERROR, error = t.message ?: t.javaClass.simpleName)
+            } finally {
+                client = null
+                runCatching { connection?.close() }
+                if (running && !cfg.paused) {
+                    sleep(backoff)
+                    backoff = min(backoff * 2, 30_000)
+                }
+            }
+        }
+    }
+
+    private fun readLoop(connection: Client) {
+        var lastSeen = System.currentTimeMillis()
+        while (running) {
+            try {
+                val message = connection.read()
+                lastSeen = System.currentTimeMillis()
+                when (message.optString("t")) {
+                    "clip" -> handleClip(connection, message)
+                    "ping" -> runCatching { connection.send(JSONObject().put("t", "pong")) }
+                    "error" -> throw IOException(message.optString("error", "errore dal computer"))
+                    else -> Unit
+                }
+            } catch (timeout: SocketTimeoutException) {
+                if (System.currentTimeMillis() - lastSeen > 60_000) throw timeout
+                runCatching { connection.send(JSONObject().put("t", "ping")) }
+            }
+        }
+    }
+
+    private fun handleClip(connection: Client, message: JSONObject) {
+        if (message.optString("origin") == cfg.deviceId) return
+
+        when (message.optString("kind")) {
+            "text" -> {
+                val text = message.optString("text")
+                if (text.isNotEmpty()) {
+                    ClipboardWriter.writeText(this, text)
+                    SyncState.clip(summary(text))
+                }
+            }
+            "image" -> {
+                val data = runCatching { Crypto.decode(message.optString("data")) }.getOrNull()
+                if (data != null && data.isNotEmpty() && data.size <= MAX_IMAGE_BYTES) {
+                    val mime = message.optString("mime", "image/png")
+                    ClipboardWriter.writeImage(this, data, mime)
+                    SyncState.clip("immagine (${data.size / 1024} KB)")
+                }
+            }
+        }
+        runCatching {
+            connection.send(JSONObject().put("t", "ack").put("id", message.optString("id")))
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // outgoing clips
+    // -----------------------------------------------------------------------
+
+    private fun sendText(text: String) {
+        val message = JSONObject()
+            .put("t", "clip")
+            .put("id", newId())
+            .put("origin", cfg.deviceId)
+            .put("kind", "text")
+            .put("text", text)
+        dispatch(message)
+        SyncState.clip("inviato: " + summary(text))
+    }
+
+    private fun sendImage(uri: Uri) {
+        val bytes = runCatching { readImage(uri) }.getOrNull()
+        if (bytes == null) {
+            SyncState.clip("immagine non leggibile")
+            return
+        }
+        val mime = contentResolver.getType(uri) ?: "image/png"
+        val message = JSONObject()
+            .put("t", "clip")
+            .put("id", newId())
+            .put("origin", cfg.deviceId)
+            .put("kind", "image")
+            .put("mime", mime)
+            .put("data", Crypto.encode(bytes))
+            .put("size", bytes.size)
+        dispatch(message)
+        SyncState.clip("inviato: immagine (${bytes.size / 1024} KB)")
+    }
+
+    private fun readImage(uri: Uri): ByteArray? {
+        val stream: InputStream = contentResolver.openInputStream(uri) ?: return null
+        stream.use {
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var total = 0
+            while (true) {
+                val read = it.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > MAX_IMAGE_BYTES) return null
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
+    }
+
+    private fun dispatch(message: JSONObject) {
+        val connection = client
+        if (connection != null) {
+            try {
+                connection.send(message)
+                return
+            } catch (t: Throwable) {
+                Log.w(TAG, "invio: ${t.message}")
+            }
+        }
+        synchronized(pendingLock) {
+            while (pending.size >= MAX_PENDING) pending.removeFirst()
+            pending.addLast(message)
+        }
+    }
+
+    private fun flushPending(connection: Client) {
+        val items = synchronized(pendingLock) {
+            val copy = pending.toList()
+            pending.clear()
+            copy
+        }
+        for (item in items) {
+            runCatching { connection.send(item) }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // notification
+    // -----------------------------------------------------------------------
+
+    private fun createChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Sincronizzazione appunti",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Stato della connessione con il computer"
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val title = when (SyncState.status) {
+            SyncState.Status.CONNECTED -> "Connesso a ${cfg.serverName.ifEmpty { "Linux" }}"
+            SyncState.Status.CONNECTING -> "Connessione al computer…"
+            SyncState.Status.PAUSED -> "Sincronizzazione in pausa"
+            SyncState.Status.ERROR -> "Non connesso"
+            SyncState.Status.OFF -> "Localcomm"
+        }
+        val text = when {
+            SyncState.lastClip.isNotEmpty() -> "Ultimo: ${SyncState.lastClip}"
+            SyncState.status == SyncState.Status.ERROR && SyncState.lastError.isNotEmpty() -> SyncState.lastError
+            else -> "Appunti condivisi con il computer"
+        }
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .build()
+    }
+
+    private fun updateNotification() {
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification())
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // helpers
+    // -----------------------------------------------------------------------
+
+    private fun parseAddress(address: String): Pair<String, Int>? {
+        val index = address.lastIndexOf(':')
+        if (index <= 0) return null
+        val host = address.substring(0, index).trim().removeSurrounding("[", "]")
+        val port = address.substring(index + 1).trim().toIntOrNull() ?: return null
+        if (host.isEmpty() || port !in 1..65535) return null
+        return host to port
+    }
+
+    private fun summary(text: String): String =
+        if (text.length <= 80) text.replace('\n', ' ') else text.take(77).replace('\n', ' ') + "…"
+
+    private fun newId(): String =
+        Crypto.randomBytes(8).joinToString("") { "%02x".format(it) }
+
+    private fun sleep(millis: Long) {
+        runCatching { Thread.sleep(millis) }
+    }
+
+    companion object {
+        private const val TAG = "Localcomm"
+        private const val CHANNEL_ID = "sync"
+        private const val NOTIFICATION_ID = 42
+        private const val MAX_PENDING = 8
+        private const val MAX_IMAGE_BYTES = 16 * 1024 * 1024
+
+        const val ACTION_START = "dev.localcomm.action.START"
+        const val ACTION_STOP = "dev.localcomm.action.STOP"
+        const val ACTION_RECONNECT = "dev.localcomm.action.RECONNECT"
+        const val ACTION_SEND_TEXT = "dev.localcomm.action.SEND_TEXT"
+        const val ACTION_SEND_IMAGE = "dev.localcomm.action.SEND_IMAGE"
+        const val EXTRA_TEXT = "text"
+        const val EXTRA_URI = "uri"
+
+        fun start(context: Context) = launch(context, Intent(context, SyncService::class.java).setAction(ACTION_START))
+
+        fun reconnect(context: Context) =
+            launch(context, Intent(context, SyncService::class.java).setAction(ACTION_RECONNECT))
+
+        fun stopService(context: Context) =
+            context.startService(Intent(context, SyncService::class.java).setAction(ACTION_STOP))
+
+        fun sendText(context: Context, text: String) = launch(
+            context,
+            Intent(context, SyncService::class.java)
+                .setAction(ACTION_SEND_TEXT)
+                .putExtra(EXTRA_TEXT, text),
+        )
+
+        fun sendImage(context: Context, uri: Uri) = launch(
+            context,
+            Intent(context, SyncService::class.java)
+                .setAction(ACTION_SEND_IMAGE)
+                .putExtra(EXTRA_URI, uri),
+        )
+
+        private fun launch(context: Context, intent: Intent) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            }.onFailure {
+                Log.e("Localcomm", "avvio servizio rifiutato: ${it.message}")
+            }
+        }
+    }
+}

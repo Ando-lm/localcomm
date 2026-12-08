@@ -1,0 +1,357 @@
+// Command localcommd is the Localcomm Linux daemon: it mirrors the system
+// clipboard to paired Android devices over an encrypted local connection.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/grandcat/zeroconf"
+
+	"localcomm/internal/clip"
+	"localcomm/internal/config"
+	"localcomm/internal/control"
+	"localcomm/internal/identity"
+	"localcomm/internal/server"
+)
+
+func main() {
+	log.SetFlags(log.LstdFlags)
+
+	cfgPath := flag.String("config", config.DefaultPath(), "percorso del file di configurazione")
+	debug := flag.Bool("debug", false, "log dettagliati")
+	flag.Usage = usage
+	flag.Parse()
+
+	cmd := "run"
+	if flag.NArg() > 0 {
+		cmd = flag.Arg(0)
+	}
+
+	var err error
+	switch cmd {
+	case "run":
+		err = runDaemon(*cfgPath, *debug)
+	case "pair":
+		minutes := 2
+		if flag.NArg() > 1 {
+			fmt.Sscanf(flag.Arg(1), "%d", &minutes)
+		}
+		err = cmdPair(minutes)
+	case "status":
+		err = cmdStatus()
+	case "pause":
+		err = cmdPause(true)
+	case "resume":
+		err = cmdPause(false)
+	case "version":
+		fmt.Println("localcommd", version)
+	default:
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "errore:", err)
+		os.Exit(1)
+	}
+}
+
+const version = "0.1.0"
+
+func usage() {
+	fmt.Fprintf(os.Stderr, `localcommd - sincronizza gli appunti tra Linux e Android
+
+Uso:
+  localcommd [--config FILE] [--debug] run     avvia il demone (default)
+  localcommd pair [minuti]                     apre una finestra di accoppiamento
+  localcommd status                            mostra stato e dispositivi
+  localcommd pause | resume                    sospende o riattiva la sincronizzazione
+  localcommd version
+
+Variabili d'ambiente lette dal demone:
+  XDG_CONFIG_HOME, XDG_RUNTIME_DIR
+`)
+}
+
+// ---------------------------------------------------------------------------
+// daemon
+// ---------------------------------------------------------------------------
+
+func runDaemon(cfgPath string, debug bool) error {
+	logger := log.New(os.Stderr, "localcommd ", log.LstdFlags)
+	if debug {
+		logger.SetPrefix("localcommd[debug] ")
+	}
+
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		return err
+	}
+
+	ident, err := identity.LoadOrCreate(filepath.Join(config.ConfigDir(), "identity"))
+	if err != nil {
+		return fmt.Errorf("identità TLS: %w", err)
+	}
+
+	res, err := clip.New(clip.Config{
+		Backend:    cfg.Clipboard,
+		PollEvery:  time.Duration(cfg.PollMS) * time.Millisecond,
+		SyncImages: cfg.SyncImages,
+		MaxImage:   cfg.MaxImageMB << 20,
+	})
+	if err != nil {
+		return err
+	}
+	defer res.Provider.Close()
+	logger.Printf("clipboard: backend %s (%s)", res.Backend, res.Reason)
+
+	recent := newRecentStore(10 * time.Second)
+
+	srv := server.New(server.Options{
+		Config: cfg,
+		Ident:  ident,
+		Save:   cfg.Save,
+		Log:    logger,
+		OnClip: func(c clip.Clip, origin string) {
+			recent.add(c.Hash())
+			if cfg.IsPaused() {
+				return
+			}
+			ctx, cancel := clip.SetTimeout(context.Background())
+			defer cancel()
+			if err := res.Provider.Set(ctx, c); err != nil {
+				logger.Printf("applica clip da %s: %v", origin, err)
+				return
+			}
+			logger.Printf("clip da %s applicato (%s, %d byte)", origin, c.Kind, c.Size())
+		},
+	})
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Stop the provider when the context is cancelled.
+	go func() {
+		<-ctx.Done()
+		res.Provider.Close()
+	}()
+
+	if err := res.Provider.Start(ctx, func(c clip.Clip) {
+		if cfg.IsPaused() {
+			return
+		}
+		h := c.Hash()
+		if recent.has(h) {
+			return
+		}
+		recent.add(h)
+		logger.Printf("clip locale (%s, %d byte)", c.Kind, c.Size())
+		srv.Broadcast(c, "")
+	}); err != nil {
+		return err
+	}
+
+	go func() {
+		if err := srv.Serve(ctx.Done()); err != nil && ctx.Err() == nil {
+			logger.Printf("server: %v", err)
+			stop()
+		}
+	}()
+
+	txt := []string{
+		"id=" + cfg.DeviceID,
+		"name=" + cfg.Name,
+		"fp=" + ident.Fingerprint,
+		"v=1",
+	}
+	mdns, err := zeroconf.Register("localcomm-"+cfg.DeviceID, "_localcomm._tcp", "local.", cfg.Port, txt, nil)
+	if err != nil {
+		logger.Printf("mDNS non disponibile: %v", err)
+	} else {
+		logger.Printf("mDNS: _localcomm._tcp su porta %d", cfg.Port)
+		defer mdns.Shutdown()
+	}
+
+	ctl := control.Handler{
+		Pair: func(minutes int) (string, time.Time, error) {
+			code, until := srv.StartPairing(time.Duration(minutes) * time.Minute)
+			return code, until, nil
+		},
+		Status: func() any {
+			return buildStatus(cfg, ident, res.Backend, srv)
+		},
+		Pause: func(paused bool) error {
+			cfg.SetPaused(paused)
+			return cfg.Save()
+		},
+	}
+	go func() {
+		if err := control.Listen(ctx, controlSocketPath(), ctl, logger); err != nil && ctx.Err() == nil {
+			logger.Printf("control socket: %v", err)
+		}
+	}()
+
+	logger.Printf("pronto: %s (%s), porta %d", cfg.Name, cfg.DeviceID, cfg.Port)
+	logger.Printf("accoppiamento: localcommd pair")
+
+	<-ctx.Done()
+	logger.Printf("arresto")
+	srv.Close()
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// CLI commands
+// ---------------------------------------------------------------------------
+
+func cmdPair(minutes int) error {
+	resp, err := control.Do(controlSocketPath(), control.Request{Cmd: "pair", Minutes: minutes})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("\n  Codice di accoppiamento:  %s\n", resp.Code)
+	fmt.Printf("  Valido fino alle:         %s\n\n", resp.Until)
+	fmt.Println("  Sul tablet: Localcomm -> Accoppia -> scegli questo computer -> inserisci il codice.")
+	fmt.Println()
+	return nil
+}
+
+func cmdStatus() error {
+	resp, err := control.Do(controlSocketPath(), control.Request{Cmd: "status"})
+	if err != nil {
+		return err
+	}
+	var st statusData
+	if err := json.Unmarshal(resp.Data, &st); err != nil {
+		return err
+	}
+	fmt.Printf("Localcomm: %s (%s)\n", st.Name, st.DeviceID)
+	fmt.Printf("  clipboard:    %s\n", st.Backend)
+	fmt.Printf("  porta:        %d\n", st.Port)
+	fmt.Printf("  fingerprint:  %s\n", st.Fingerprint)
+	state := "attivo"
+	if st.Paused {
+		state = "in pausa"
+	}
+	fmt.Printf("  sync:         %s\n", state)
+	if len(st.Peers) == 0 {
+		fmt.Println("  dispositivi:  nessuno accoppiato")
+		return nil
+	}
+	fmt.Println("  dispositivi:")
+	for _, p := range st.Peers {
+		online := "offline"
+		if p.Online {
+			online = "online"
+		}
+		fmt.Printf("    - %s (%s) %s\n", p.Name, p.ID, online)
+	}
+	return nil
+}
+
+func cmdPause(paused bool) error {
+	_, err := control.Do(controlSocketPath(), control.Request{Cmd: "pause", Paused: &paused})
+	if err != nil {
+		return err
+	}
+	if paused {
+		fmt.Println("sincronizzazione sospesa")
+	} else {
+		fmt.Println("sincronizzazione attiva")
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+type statusPeer struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Online   bool   `json:"online"`
+	LastAddr string `json:"last_addr,omitempty"`
+}
+
+type statusData struct {
+	DeviceID    string       `json:"device_id"`
+	Name        string       `json:"name"`
+	Backend     string       `json:"backend"`
+	Port        int          `json:"port"`
+	Fingerprint string       `json:"fingerprint"`
+	Paused      bool         `json:"paused"`
+	Peers       []statusPeer `json:"peers"`
+}
+
+func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, srv *server.Server) statusData {
+	online := make(map[string]bool)
+	for _, id := range srv.Online() {
+		online[id] = true
+	}
+	st := statusData{
+		DeviceID:    cfg.DeviceID,
+		Name:        cfg.Name,
+		Backend:     backend,
+		Port:        cfg.Port,
+		Fingerprint: ident.Fingerprint,
+		Paused:      cfg.IsPaused(),
+	}
+	for _, p := range cfg.Snapshot() {
+		st.Peers = append(st.Peers, statusPeer{
+			ID:       p.ID,
+			Name:     p.Name,
+			Online:   online[p.ID],
+			LastAddr: p.LastAddr,
+		})
+	}
+	return st
+}
+
+func configDirJoin(elem ...string) string {
+	return filepath.Join(append([]string{config.ConfigDir()}, elem...)...)
+}
+
+func controlSocketPath() string { return config.ControlSocket() }
+
+type recentStore struct {
+	mu  sync.Mutex
+	ttl time.Duration
+	m   map[string]time.Time
+}
+
+func newRecentStore(ttl time.Duration) *recentStore {
+	return &recentStore{ttl: ttl, m: make(map[string]time.Time)}
+}
+
+func (r *recentStore) add(h string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.m[h] = time.Now()
+	r.pruneLocked()
+}
+
+func (r *recentStore) has(h string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked()
+	_, ok := r.m[h]
+	return ok
+}
+
+func (r *recentStore) pruneLocked() {
+	cut := time.Now().Add(-r.ttl)
+	for k, t := range r.m {
+		if t.Before(cut) {
+			delete(r.m, k)
+		}
+	}
+}
