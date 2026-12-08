@@ -100,7 +100,7 @@ func main() {
 	}
 }
 
-const version = "0.2.0"
+const version = "0.2.1"
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `localcommd - sincronizza gli appunti tra Linux e Android
@@ -356,6 +356,7 @@ func runDaemon(cfgPath string, debug bool) error {
 		Name:         cfg.Name,
 		Version:      version,
 		HasBluetooth: true,
+		HasService:   true,
 	}, logger)
 	if panelErr != nil {
 		logger.Printf("pannello: %v", panelErr)

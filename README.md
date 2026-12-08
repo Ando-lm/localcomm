@@ -61,10 +61,18 @@ account e senza aprire l'app ogni volta.
 
 ```
 Localcomm/
-├── linux/        demone Go (localcommd), icona tray (localcomm-tray), app desktop, client di test (lctest)
-├── android/      app Kotlin senza dipendenze esterne
+├── linux/        codice Go condiviso: demone (localcommd), tray, app desktop Windows/macOS
+│                 (cmd/localcomm-desktop con file clipboard_windows/darwin, tray_systray),
+│                 client di test (lctest)
+├── android/      app Kotlin (QR, multi-PC, trasporto LAN/Bluetooth)
+├── packaging/    installer Windows (Inno Setup), PKGBUILD
 ├── docs/         PROTOCOL.md, PAIRING.md, MAGICOS-NOTES.md
 └── Makefile
+
+Le build per Windows e macOS non hanno cartelle separate: sono lo stesso
+modulo Go in `linux/` con file selezionati dai build tag. I binari pronti
+sono nelle **Release** (`localcomm-desktop-...-windows-amd64.zip`,
+`Localcomm-Setup-...exe`, `...-macos-arm64.dmg`).
 ```
 
 ## Installazione
@@ -176,7 +184,7 @@ su macOS. Log: `desktop.log` nella stessa cartella.
 Per costruire i pacchetti:
 
 ```bash
-./linux/scripts/dist-desktop.sh 0.2.0
+./linux/scripts/dist-desktop.sh 0.2.1
 ```
 
 Windows viene cross-compilato ovunque; il bundle macOS e il DMG richiedono un

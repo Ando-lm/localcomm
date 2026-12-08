@@ -238,6 +238,7 @@ class SyncService : Service() {
                     Log.i(TAG, "bt: tentativo verso ${profile.btAddr} (${profile.name})")
                     try {
                         val bt = connectBluetooth(profile.btAddr)
+                        bt.setReadTimeout(20_000)
                         val welcome = Handshake.hello(bt, cfg.deviceId, profile.secret)
                         selected = applyWelcome(profile, welcome)
                         connection = bt

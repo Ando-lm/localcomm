@@ -33,6 +33,8 @@ type Actions struct {
 
 	// HasBluetooth hides the Bluetooth button on desktops without BlueZ.
 	HasBluetooth bool
+	// HasService shows the systemd restart button (Linux daemon only).
+	HasService bool
 
 	// Name is this device's display name, used in the Bluetooth hint.
 	Name string
@@ -290,7 +292,7 @@ const page = `<!doctype html>
       <button id="qrBtn" onclick="showQR()" style="display:none" data-i18n="qr">Show QR</button>
       <button onclick="togglePause()" id="pauseBtn" data-i18n="pause">Pause</button>
       <button onclick="btPair()" style="{{BT_STYLE}}" data-i18n="bt">Pair Bluetooth…</button>
-      <button onclick="service('restart')" data-i18n="service">Restart service</button>
+      <button onclick="service('restart')" style="{{SERVICE_STYLE}}" data-i18n="service">Restart service</button>
     </div>
     <div id="out" style="margin-top:12px"></div>
     <div id="qrWrap"><img id="qr" alt="QR"></div>

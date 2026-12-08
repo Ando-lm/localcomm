@@ -7,7 +7,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${1:-0.2.0}"
+VERSION="${1:-0.2.1}"
 DIST="$ROOT/dist"
 mkdir -p "$DIST"
 

@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"net"
 	"sync"
+	"time"
 
 	"localcomm/internal/identity"
 )
@@ -71,6 +72,9 @@ func (p *peer) run(s *Server) {
 		p.close()
 	}()
 	for {
+		// Clients ping when idle; if nothing arrives for a long time the
+		// connection is dead and must be dropped (otherwise it stays online).
+		_ = p.conn.SetReadDeadline(time.Now().Add(180 * time.Second))
 		m, err := readMessage(p.conn)
 		if err != nil {
 			return

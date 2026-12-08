@@ -223,6 +223,28 @@ func (l *Link) session(ctx context.Context) error {
 	go l.writeLoop(conn, done)
 	defer close(done)
 
+	// Keep the link alive and detect half-open connections: a dead peer would
+	// otherwise stay "online" forever and clips would be lost silently.
+	stopPing := make(chan struct{})
+	defer close(stopPing)
+	go func() {
+		ticker := time.NewTicker(20 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-stopPing:
+				return
+			case <-ticker.C:
+				if err := l.write(conn, proto.Message{T: "ping"}); err != nil {
+					_ = conn.Close()
+					return
+				}
+			}
+		}
+	}()
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -231,6 +253,7 @@ func (l *Link) session(ctx context.Context) error {
 			return nil
 		default:
 		}
+		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 		m, err := proto.ReadMessage(conn)
 		if err != nil {
 			return err
@@ -299,6 +322,7 @@ func (l *Link) writeLoop(conn net.Conn, done <-chan struct{}) {
 			err := proto.WriteFrame(conn, b)
 			l.writeMu.Unlock()
 			if err != nil {
+				_ = conn.Close()
 				return
 			}
 		}
@@ -421,7 +445,7 @@ func dial(addr, expectedFingerprint string) (*tls.Conn, string, error) {
 			return nil
 		}
 	}
-	dialer := &net.Dialer{Timeout: 6 * time.Second}
+	dialer := &net.Dialer{Timeout: 6 * time.Second, KeepAlive: 15 * time.Second}
 	conn, err := tls.DialWithDialer(dialer, "tcp", addr, cfg)
 	if err != nil {
 		return nil, "", err

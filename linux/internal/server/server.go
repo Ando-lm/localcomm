@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/tls"
 	"encoding/base64"
 	"log"
 	"net"
@@ -197,6 +198,14 @@ func (s *Server) handle(conn net.Conn, transport string) {
 		return
 	}
 	conn.SetDeadline(time.Time{})
+	raw := conn
+	if tc, ok := conn.(*tls.Conn); ok {
+		raw = tc.NetConn()
+	}
+	if tcp, ok := raw.(*net.TCPConn); ok {
+		_ = tcp.SetKeepAlive(true)
+		_ = tcp.SetKeepAlivePeriod(15 * time.Second)
+	}
 	s.register(p)
 	p.run(s)
 }
