@@ -102,6 +102,10 @@ if [ "$(uname -s)" = "Darwin" ]; then
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Localcomm usa la rete locale per trovare e collegare i tuoi PC e il tablet.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>Localcomm usa il Bluetooth per sincronizzare gli appunti quando il Wi-Fi non è disponibile.</string>
+  <key>NSBluetoothPeripheralUsageDescription</key>
+  <string>Localcomm usa il Bluetooth per sincronizzare gli appunti quando il Wi-Fi non è disponibile.</string>
   <key>NSBonjourServices</key>
   <array>
     <string>_localcomm._tcp</string>
