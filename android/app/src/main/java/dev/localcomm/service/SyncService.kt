@@ -5,11 +5,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -49,6 +53,15 @@ class SyncService : Service() {
     private val pending = ArrayDeque<JSONObject>()
     private val pendingLock = Any()
 
+    /** Wakes the connection loop when the screen turns on or the network returns. */
+    private val wakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) = kick()
+    }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = kick()
+    }
+
     private val stateListener: () -> Unit = {
         main.post {
             updateNotification()
@@ -63,6 +76,21 @@ class SyncService : Service() {
         cfg = Config(this)
         createChannel()
         SyncState.addListener(stateListener)
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(wakeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(wakeReceiver, filter)
+        }
+        runCatching {
+            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            manager.registerDefaultNetworkCallback(networkCallback)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -79,7 +107,7 @@ class SyncService : Service() {
             ACTION_SEND_IMAGE -> (intent.getParcelableExtra(EXTRA_URI) as? Uri)?.let { uri ->
                 sender.execute { sendImage(uri) }
             }
-            ACTION_RECONNECT -> runCatching { client?.close() }
+            ACTION_RECONNECT -> kick()
         }
 
         ensureWorker()
@@ -94,6 +122,11 @@ class SyncService : Service() {
         runCatching { client?.close() }
         client = null
         serverThread = null
+        runCatching { unregisterReceiver(wakeReceiver) }
+        runCatching {
+            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            manager.unregisterNetworkCallback(networkCallback)
+        }
         SyncState.removeListener(stateListener)
         SyncState.reset()
         if (::cfg.isInitialized && cfg.launcherIcon && cfg.paired) {
@@ -101,6 +134,12 @@ class SyncService : Service() {
         }
         sender.shutdownNow()
         super.onDestroy()
+    }
+
+    /** Forces the connection loop to retry now. */
+    private fun kick() {
+        runCatching { client?.close() }
+        worker?.interrupt()
     }
 
     @Volatile private var serverThread: Thread? = null
@@ -176,7 +215,7 @@ class SyncService : Service() {
                 runCatching { connection?.close() }
                 if (running && !cfg.paused) {
                     sleep(backoff)
-                    backoff = min(backoff * 2, 30_000)
+                    backoff = min(backoff * 2, 15_000)
                 }
             }
         }
@@ -314,10 +353,12 @@ class SyncService : Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Sincronizzazione appunti",
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Stato della connessione con il computer"
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
             }
             manager.createNotificationChannel(channel)
         }
@@ -405,7 +446,7 @@ class SyncService : Service() {
 
     companion object {
         private const val TAG = "Localcomm"
-        private const val CHANNEL_ID = "sync"
+        private const val CHANNEL_ID = "sync_v3"
         private const val NOTIFICATION_ID = 42
         private const val MAX_PENDING = 8
         private const val MAX_IMAGE_BYTES = 16 * 1024 * 1024

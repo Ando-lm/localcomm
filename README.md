@@ -154,14 +154,32 @@ Su GNOME senza estensione il demone continua a funzionare: manca solo l'icona.
 
 Sul tablet gli stessi colori sono su:
 
-- **notifica persistente**: large icon colorata, accento e testo di stato
-  (la small icon nella barra di stato è monocromatica per scelta di Android);
+- **notifica persistente**: large icon colorata, accento e testo di stato;
+- **barra di stato**: la piccola icona è monocromatica (Android la tinge) ma
+  cambia **forma** per stato: clipboard con ✓ (connesso), con — (offline), con
+  pausa, con X (errore). Nota: alcune ROM (HONOR) nascondono dalla barra le
+  notifiche a importanza LOW, quindi il canale è DEFAULT ma **silenzioso**;
 - **icona del launcher**: cambia colore tramite gli alias dell'app. Alcuni
   launcher (HONOR, MIUI) la aggiornano con qualche secondo di ritardo; si può
   disattivare da **Icona in base allo stato** nelle impostazioni dell'app.
 
 Grigio = nessun dispositivo, verde = Wi-Fi, blu = Bluetooth, grigio con X
 rossa = servizio non attivo.
+
+## Batteria e risveglio
+
+Puoi **lasciare attiva l'ottimizzazione batteria**: con lo schermo spento
+Android sospende la rete (Doze), la connessione cade e al risveglio l'app si
+ricollega subito, grazie ai trigger su `SCREEN_ON` / `USER_PRESENT` e sul
+ritorno della rete.
+
+Alla riconnessione il PC **reinvia l'ultimo clip**: quello che hai copiato su
+Linux mentre il tablet dormiva è già nel clipboard. Si perdono solo gli
+eventuali clip intermedi.
+
+L'impostazione che conta davvero su HONOR/MagicOS è **Avvio automatico**: se il
+sistema force-stoppa l'app, solo aprirla (o toccare "Invia appunti") la
+riavvia. Non serve togliere l'ottimizzazione batteria.
 
 ## Comandi
 
