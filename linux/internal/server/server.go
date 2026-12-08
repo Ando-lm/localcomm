@@ -17,10 +17,11 @@ import (
 type Options struct {
 	Config    *config.Config
 	Ident     *identity.Identity
-	OnClip    func(clip.Clip, string) // apply a clip received from a peer
+	OnClip    func(c clip.Clip, origin, id string) // apply a clip received from a peer
 	Save      func() error
 	Log       *log.Logger
 	BTAddress string
+	Platform  string
 }
 
 // Server is the TLS hub. Every Android device connects to it and clips are
@@ -28,11 +29,12 @@ type Options struct {
 type Server struct {
 	cfg    *config.Config
 	ident  *identity.Identity
-	onClip func(clip.Clip, string)
+	onClip func(clip.Clip, string, string)
 	save   func() error
 	log    *log.Logger
 
 	btAddress string
+	platform  string
 
 	mu    sync.RWMutex
 	peers map[string]*peer
@@ -69,6 +71,7 @@ func New(opts Options) *Server {
 		save:      opts.Save,
 		log:       opts.Log,
 		btAddress: opts.BTAddress,
+		platform:  opts.Platform,
 		peers:     make(map[string]*peer),
 		sent:      make(map[string]string),
 		seen:      newSeenSet(1024),
@@ -108,15 +111,23 @@ func (s *Server) Serve(ctxDone <-chan struct{}) error {
 	}
 }
 
-// Broadcast sends a local clip to every connected peer.
-func (s *Server) Broadcast(c clip.Clip, exclude string) {
+// Broadcast sends a clip to every connected device. When id/origin are empty
+// the clip is treated as local; forwarded clips keep the originating id and
+// origin so the same clip is not applied or relayed twice.
+func (s *Server) Broadcast(c clip.Clip, exclude, id, origin string) string {
 	if s.cfg.Paused {
-		return
+		return ""
+	}
+	if id == "" {
+		id = proto.NewID()
+	}
+	if origin == "" {
+		origin = s.cfg.DeviceID
 	}
 	m := proto.Message{
 		T:      "clip",
-		ID:     proto.NewID(),
-		Origin: s.cfg.DeviceID,
+		ID:     id,
+		Origin: origin,
 		Kind:   string(c.Kind),
 		Text:   c.Text,
 		MIME:   c.MIME,
@@ -128,6 +139,7 @@ func (s *Server) Broadcast(c clip.Clip, exclude string) {
 	s.setLast(c, m.ID, m.Origin)
 	s.seen.add(m.ID)
 	s.fanout(m, exclude, "")
+	return id
 }
 
 func (s *Server) fanout(m proto.Message, exclude, excludeOrigin string) {
@@ -223,6 +235,7 @@ func (s *Server) handlePair(conn net.Conn, m proto.Message, transport string) *p
 	s.cfg.UpsertPeer(config.Peer{
 		ID:       m.DeviceID,
 		Name:     m.Name,
+		Platform: m.Platform,
 		Secret:   secretB64,
 		LastAddr: conn.RemoteAddr().String(),
 		AddedAt:  time.Now(),
@@ -242,6 +255,7 @@ func (s *Server) handlePair(conn net.Conn, m proto.Message, transport string) *p
 		ServerName:  s.cfg.Name,
 		Fingerprint: s.ident.Fingerprint,
 		BTAddress:   s.btAddress,
+		Platform:    s.platform,
 		Nonce:       nonce2,
 		Proof:       proto.PairProof(code, "server", m.DeviceID, nonce2),
 	}); err != nil {
@@ -281,6 +295,11 @@ func (s *Server) handleHello(conn net.Conn, m proto.Message, transport string) *
 		Proof:      proto.Proof(secret, "welcome", m.DeviceID, nonce2),
 	}); err != nil {
 		return nil
+	}
+	if s.cfg.SetPeerPlatform(cp.ID, m.Platform) && s.save != nil {
+		if err := s.save(); err != nil {
+			s.log.Printf("save config: %v", err)
+		}
 	}
 	s.cfg.TouchPeer(cp.ID, conn.RemoteAddr().String())
 	return newPeer(cp.ID, cp.Name, transport, conn)
@@ -354,7 +373,7 @@ func (s *Server) dispatch(p *peer, m proto.Message) bool {
 		s.sent[m.Origin] = m.ID
 		s.sentMu.Unlock()
 		if !s.cfg.Paused && s.onClip != nil {
-			s.onClip(c, m.Origin)
+			s.onClip(c, m.Origin, m.ID)
 		}
 		s.fanout(m, p.id, m.Origin)
 		return true

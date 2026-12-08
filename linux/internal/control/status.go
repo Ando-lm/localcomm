@@ -16,6 +16,7 @@ type Status struct {
 type StatusPeer struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
+	Platform  string `json:"platform,omitempty"`
 	Online    bool   `json:"online"`
 	Transport string `json:"transport,omitempty"` // "lan" or "bt"
 	LastAddr  string `json:"last_addr,omitempty"`

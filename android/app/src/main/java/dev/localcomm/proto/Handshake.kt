@@ -16,6 +16,7 @@ object Handshake {
                 .put("t", "hello")
                 .put("proto", Client.PROTO)
                 .put("device_id", deviceId)
+                .put("platform", "android")
                 .put("nonce", nonce)
                 .put("proof", Crypto.hmac(secret, "hello", deviceId, nonce))
         )

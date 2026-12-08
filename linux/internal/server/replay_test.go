@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"io"
 	"log"
 	"net"
@@ -36,7 +37,7 @@ func TestReplayOnlyToDevicesThatMissed(t *testing.T) {
 
 	p1 := testPeer("dev1")
 	s.register(p1)
-	s.Broadcast(clip.Clip{Kind: clip.KindText, Text: "ciao"}, "")
+	s.Broadcast(clip.Clip{Kind: clip.KindText, Text: "ciao"}, "", "", "")
 	if got := len(p1.send); got != 1 {
 		t.Fatalf("primo invio: atteso 1 clip, ottenuti %d", got)
 	}
@@ -67,4 +68,27 @@ func TestReplayOnlyToDevicesThatMissed(t *testing.T) {
 	if got := len(p2.send); got != 1 {
 		t.Fatalf("replay atteso per il nuovo dispositivo, ottenuti %d", got)
 	}
+}
+
+func TestForwardedClipKeepsIDAndOrigin(t *testing.T) {
+	s := newTestServer(t)
+	p := testPeer("dev9")
+	s.register(p)
+
+	id := s.Broadcast(clip.Clip{Kind: clip.KindText, Text: "mesh"}, "", "clip-1", "origin-1")
+	if id != "clip-1" {
+		t.Fatalf("id non preservato: %q", id)
+	}
+	frame := <-p.send
+	var m proto.Message
+	if err := decodeFrame(frame, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != "clip-1" || m.Origin != "origin-1" {
+		t.Fatalf("id/origin cambiati: %q %q", m.ID, m.Origin)
+	}
+}
+
+func decodeFrame(b []byte, m *proto.Message) error {
+	return json.Unmarshal(b, m)
 }

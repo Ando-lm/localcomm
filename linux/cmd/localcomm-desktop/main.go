@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -19,7 +20,11 @@ import (
 	"localcomm/internal/config"
 	"localcomm/internal/control"
 	"localcomm/internal/identity"
+	"localcomm/internal/lan"
+	"localcomm/internal/pairqr"
 	"localcomm/internal/panel"
+	"localcomm/internal/peerlink"
+	"localcomm/internal/proto"
 	"localcomm/internal/server"
 )
 
@@ -57,30 +62,53 @@ func main() {
 	logger.Printf("clipboard: %s", provider.Name())
 
 	recent := newRecentStore(10 * time.Second)
+	seenClip := newRecentStore(30 * time.Minute)
 
 	var srv *server.Server
+	var peerMgr *peerlink.Manager
+
+	applyRemote := func(c clip.Clip, origin, id string, forward bool) {
+		recent.add(c.Hash())
+		if cfg.IsPaused() {
+			return
+		}
+		setCtx, setCancel := clip.SetTimeout(context.Background())
+		defer setCancel()
+		if err := provider.Set(setCtx, c); err != nil {
+			logger.Printf("applica clip da %s: %v", origin, err)
+			return
+		}
+		if forward {
+			srv.Broadcast(c, "", id, origin)
+		}
+		logger.Printf("clip da %s applicato (%s, %d byte)", origin, c.Kind, c.Size())
+	}
+
+	peerMgr = peerlink.NewManager(cfg, cfg.DeviceID, cfg.Name, runtime.GOOS, func(c clip.Clip, origin, id string) {
+		if seenClip.has(id) {
+			return
+		}
+		seenClip.add(id)
+		applyRemote(c, origin, id, true)
+		peerMgr.SendClip(id, origin, c)
+	}, logger)
+
 	srv = server.New(server.Options{
-		Config: cfg,
-		Ident:  ident,
-		Save:   cfg.Save,
-		Log:    logger,
-		OnClip: func(c clip.Clip, origin string) {
-			recent.add(c.Hash())
-			if cfg.IsPaused() {
-				return
-			}
-			ctx, cancel := clip.SetTimeout(context.Background())
-			defer cancel()
-			if err := provider.Set(ctx, c); err != nil {
-				logger.Printf("applica clip da %s: %v", origin, err)
-				return
-			}
-			logger.Printf("clip da %s applicato (%s, %d byte)", origin, c.Kind, c.Size())
+		Config:   cfg,
+		Ident:    ident,
+		Save:     cfg.Save,
+		Log:      logger,
+		Platform: runtime.GOOS,
+		OnClip: func(c clip.Clip, origin, id string) {
+			seenClip.add(id)
+			applyRemote(c, origin, id, false)
+			peerMgr.SendClip(id, origin, c)
 		},
 	})
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	peerMgr.Start(ctx)
 
 	if err := provider.Start(ctx, func(c clip.Clip) {
 		if cfg.IsPaused() {
@@ -91,8 +119,11 @@ func main() {
 			return
 		}
 		recent.add(h)
+		id := proto.NewID()
+		seenClip.add(id)
 		logger.Printf("clip locale (%s, %d byte)", c.Kind, c.Size())
-		srv.Broadcast(c, "")
+		srv.Broadcast(c, "", id, "")
+		peerMgr.SendClip(id, "", c)
 	}); err != nil {
 		fatal(logger, "clipboard start: %v", err)
 	}
@@ -108,6 +139,7 @@ func main() {
 		"id=" + cfg.DeviceID,
 		"name=" + cfg.Name,
 		"fp=" + ident.Fingerprint,
+		"os=" + runtime.GOOS,
 		"v=1",
 	}
 	mdns, err := zeroconf.Register("localcomm-"+cfg.DeviceID, "_localcomm._tcp", "local.", cfg.Port, txt, nil)
@@ -118,9 +150,11 @@ func main() {
 		defer mdns.Shutdown()
 	}
 
+	discover := lan.StartBrowser(ctx, cfg.DeviceID, logger)
+
 	panelURL := ""
 	panelServer, panelErr := panel.Start(panel.Actions{
-		Status: func() any { return buildStatus(cfg, ident, provider.Name(), srv) },
+		Status: func() any { return buildStatus(cfg, ident, provider.Name(), srv, peerMgr.Online()) },
 		Pair: func(minutes int) (string, time.Time, error) {
 			code, until := srv.StartPairing(time.Duration(minutes) * time.Minute)
 			return code, until, nil
@@ -136,6 +170,25 @@ func main() {
 			cfg.SetPaused(paused)
 			return cfg.Save()
 		},
+		PeerAdd: func(addr, code string) (any, error) {
+			return peerMgr.AddByPairing(addr, code)
+		},
+		PeerRemove: func(id string) error {
+			if !peerMgr.Remove(id) {
+				return fmt.Errorf("peer %s non trovato", id)
+			}
+			return cfg.Save()
+		},
+		Discover: func() any { return discover.Snapshot() },
+		PairQR: func(code string) ([]byte, error) {
+			return pairqr.PNG(pairqr.Payload{
+				Name:        cfg.Name,
+				Addrs:       lan.Addrs(cfg.Port),
+				Fingerprint: ident.Fingerprint,
+				Code:        code,
+			})
+		},
+		Name:         cfg.Name,
 		HasBluetooth: false,
 	}, logger)
 	if panelErr != nil {
@@ -171,7 +224,7 @@ func main() {
 	logger.Printf("arresto")
 }
 
-func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, srv *server.Server) control.Status {
+func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, srv *server.Server, pcOnline map[string]bool) control.Status {
 	online := srv.OnlinePeers()
 	st := control.Status{
 		DeviceID:    cfg.DeviceID,
@@ -186,9 +239,19 @@ func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, s
 		st.Peers = append(st.Peers, control.StatusPeer{
 			ID:        p.ID,
 			Name:      p.Name,
+			Platform:  p.Platform,
 			Online:    isOnline,
 			Transport: transport,
 			LastAddr:  p.LastAddr,
+		})
+	}
+	for _, p := range cfg.SnapshotPCPeers() {
+		isOnline := pcOnline[p.ID]
+		st.PCPeers = append(st.PCPeers, control.PCPeerStatus{
+			ID:     p.ID,
+			Name:   p.Name,
+			Addr:   p.Addr,
+			Online: isOnline,
 		})
 	}
 	return st

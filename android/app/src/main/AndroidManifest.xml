@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -98,6 +100,11 @@
         <activity
             android:name=".ui.PairActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".ui.ScanActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Localcomm" />
 
         <activity
             android:name=".process.SendTextActivity"

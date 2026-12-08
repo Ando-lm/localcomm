@@ -25,8 +25,11 @@ import (
 	"localcomm/internal/config"
 	"localcomm/internal/control"
 	"localcomm/internal/identity"
+	"localcomm/internal/lan"
+	"localcomm/internal/pairqr"
 	"localcomm/internal/panel"
 	"localcomm/internal/peerlink"
+	"localcomm/internal/proto"
 	"localcomm/internal/server"
 )
 
@@ -97,7 +100,7 @@ func main() {
 	}
 }
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `localcommd - sincronizza gli appunti tra Linux e Android
@@ -139,11 +142,13 @@ func runDaemon(cfgPath string, debug bool) error {
 		return fmt.Errorf("identità TLS: %w", err)
 	}
 
-	btAddress, err := bt.AdapterAddress()
-	if err != nil {
+	btAddress := ""
+	if os.Getenv("LOCALCOMM_NO_BT") != "" {
+		logger.Printf("bluetooth: disattivato (LOCALCOMM_NO_BT)")
+	} else if addr, err := bt.AdapterAddress(); err != nil {
 		logger.Printf("bluetooth non disponibile: %v", err)
-		btAddress = ""
 	} else {
+		btAddress = addr
 		logger.Printf("bluetooth: adattatore %s", btAddress)
 	}
 
@@ -160,11 +165,14 @@ func runDaemon(cfgPath string, debug bool) error {
 	logger.Printf("clipboard: backend %s (%s)", res.Backend, res.Reason)
 
 	recent := newRecentStore(10 * time.Second)
+	// Clip ids already applied or relayed, so a mesh of desktops does not
+	// apply and forward the same clip more than once.
+	seenClip := newRecentStore(30 * time.Minute)
 
 	var srv *server.Server
 	var peerMgr *peerlink.Manager
 
-	applyRemote := func(c clip.Clip, origin string, forwardToPeers bool) {
+	applyRemote := func(c clip.Clip, origin, id string, forward bool) {
 		recent.add(c.Hash())
 		if cfg.IsPaused() {
 			return
@@ -175,14 +183,19 @@ func runDaemon(cfgPath string, debug bool) error {
 			logger.Printf("applica clip da %s: %v", origin, err)
 			return
 		}
-		if forwardToPeers && srv != nil {
-			srv.Broadcast(c, "")
+		if forward {
+			srv.Broadcast(c, "", id, origin)
 		}
 		logger.Printf("clip da %s applicato (%s, %d byte)", origin, c.Kind, c.Size())
 	}
 
-	peerMgr = peerlink.NewManager(cfg, cfg.DeviceID, cfg.Name, func(c clip.Clip, origin string) {
-		applyRemote(c, origin, true)
+	peerMgr = peerlink.NewManager(cfg, cfg.DeviceID, cfg.Name, "linux", func(c clip.Clip, origin, id string) {
+		if seenClip.has(id) {
+			return
+		}
+		seenClip.add(id)
+		applyRemote(c, origin, id, true)
+		peerMgr.SendClip(id, origin, c)
 	}, logger)
 
 	srv = server.New(server.Options{
@@ -191,9 +204,11 @@ func runDaemon(cfgPath string, debug bool) error {
 		Save:      cfg.Save,
 		Log:       logger,
 		BTAddress: btAddress,
-		OnClip: func(c clip.Clip, origin string) {
-			applyRemote(c, origin, false)
-			peerMgr.Send(c)
+		Platform:  "linux",
+		OnClip: func(c clip.Clip, origin, id string) {
+			seenClip.add(id)
+			applyRemote(c, origin, id, false)
+			peerMgr.SendClip(id, origin, c)
 		},
 	})
 
@@ -217,9 +232,11 @@ func runDaemon(cfgPath string, debug bool) error {
 			return
 		}
 		recent.add(h)
+		id := proto.NewID()
+		seenClip.add(id)
 		logger.Printf("clip locale (%s, %d byte)", c.Kind, c.Size())
-		srv.Broadcast(c, "")
-		peerMgr.Send(c)
+		srv.Broadcast(c, "", id, "")
+		peerMgr.SendClip(id, "", c)
 	}); err != nil {
 		return err
 	}
@@ -246,6 +263,7 @@ func runDaemon(cfgPath string, debug bool) error {
 		"id=" + cfg.DeviceID,
 		"name=" + cfg.Name,
 		"fp=" + ident.Fingerprint,
+		"os=linux",
 		"v=1",
 	}
 	mdns, err := zeroconf.Register("localcomm-"+cfg.DeviceID, "_localcomm._tcp", "local.", cfg.Port, txt, nil)
@@ -294,6 +312,8 @@ func runDaemon(cfgPath string, debug bool) error {
 		}
 	}()
 
+	discover := lan.StartBrowser(ctx, cfg.DeviceID, logger)
+
 	_ = os.MkdirAll(config.RuntimeDir(), 0o700)
 	panelServer, panelErr := panel.Start(panel.Actions{
 		Status: func() any { return buildStatus(cfg, ident, res.Backend, srv, peerMgr.Online()) },
@@ -313,6 +333,26 @@ func runDaemon(cfgPath string, debug bool) error {
 			return cfg.Save()
 		},
 		BTPair: func(minutes int) error { return bt.MakeDiscoverable(minutes) },
+		PeerAdd: func(addr, code string) (any, error) {
+			return peerMgr.AddByPairing(addr, code)
+		},
+		PeerRemove: func(id string) error {
+			if !peerMgr.Remove(id) {
+				return fmt.Errorf("peer %s non trovato", id)
+			}
+			return cfg.Save()
+		},
+		Discover: func() any { return discover.Snapshot() },
+		PairQR: func(code string) ([]byte, error) {
+			return pairqr.PNG(pairqr.Payload{
+				Name:        cfg.Name,
+				Addrs:       lan.Addrs(cfg.Port),
+				Fingerprint: ident.Fingerprint,
+				Code:        code,
+				Bluetooth:   btAddress,
+			})
+		},
+		Name:         cfg.Name,
 		HasBluetooth: true,
 	}, logger)
 	if panelErr != nil {
@@ -484,6 +524,7 @@ func buildStatus(cfg *config.Config, ident *identity.Identity, backend string, s
 		st.Peers = append(st.Peers, control.StatusPeer{
 			ID:        p.ID,
 			Name:      p.Name,
+			Platform:  p.Platform,
 			Online:    isOnline,
 			Transport: transport,
 			LastAddr:  p.LastAddr,

@@ -16,6 +16,7 @@ import (
 type Peer struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
+	Platform    string    `json:"platform,omitempty"`
 	Secret      string    `json:"secret"` // base64 encoded 32 byte shared secret
 	Fingerprint string    `json:"fingerprint,omitempty"`
 	LastAddr    string    `json:"last_addr,omitempty"`
@@ -30,6 +31,7 @@ type Peer struct {
 type PCPeer struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
+	Platform    string    `json:"platform,omitempty"`
 	Addr        string    `json:"addr"`
 	Fingerprint string    `json:"fingerprint,omitempty"`
 	Secret      string    `json:"secret"`
@@ -225,6 +227,25 @@ func (c *Config) UpsertPeer(p Peer) {
 		}
 	}
 	c.Peers = append(c.Peers, p)
+}
+
+// SetPeerPlatform records the platform reported by a paired device.
+func (c *Config) SetPeerPlatform(id, platform string) bool {
+	if platform == "" {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.Peers {
+		if c.Peers[i].ID == id {
+			if c.Peers[i].Platform == platform {
+				return false
+			}
+			c.Peers[i].Platform = platform
+			return true
+		}
+	}
+	return false
 }
 
 // TouchPeer updates the last known address of a peer.

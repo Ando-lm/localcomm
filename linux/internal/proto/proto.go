@@ -40,6 +40,7 @@ type Message struct {
 	ServerName  string `json:"server_name,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 	BTAddress   string `json:"bt_addr,omitempty"`
+	Platform    string `json:"platform,omitempty"` // android, linux, windows, darwin
 	OK          bool   `json:"ok,omitempty"`
 
 	// Clipboard

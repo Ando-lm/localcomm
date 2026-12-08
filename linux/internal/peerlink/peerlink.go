@@ -27,7 +27,7 @@ import (
 )
 
 // Pair performs the pairing handshake with another daemon.
-func Pair(addr, code, deviceID, deviceName string) (config.PCPeer, error) {
+func Pair(addr, code, deviceID, deviceName, platform string) (config.PCPeer, error) {
 	normalized := normalizeCode(code)
 	if len(normalized) < 6 {
 		return config.PCPeer{}, fmt.Errorf("codice troppo corto")
@@ -59,6 +59,7 @@ func Pair(addr, code, deviceID, deviceName string) (config.PCPeer, error) {
 		Proto:     proto.Version,
 		DeviceID:  deviceID,
 		Name:      deviceName,
+		Platform:  platform,
 		Nonce:     nonce,
 		Proof:     proto.PairProof(normalized, "client", deviceID, nonce),
 		SecretEnc: sealed,
@@ -81,6 +82,7 @@ func Pair(addr, code, deviceID, deviceName string) (config.PCPeer, error) {
 	return config.PCPeer{
 		ID:          response.ServerID,
 		Name:        response.ServerName,
+		Platform:    response.Platform,
 		Addr:        addr,
 		Fingerprint: fingerprint,
 		Secret:      secret,
@@ -92,7 +94,8 @@ func Pair(addr, code, deviceID, deviceName string) (config.PCPeer, error) {
 type Link struct {
 	peer     config.PCPeer
 	deviceID string
-	onClip   func(clip.Clip, string)
+	platform string
+	onClip   func(clip.Clip, string, string)
 	log      *log.Logger
 
 	out       chan []byte
@@ -105,13 +108,14 @@ type Link struct {
 }
 
 // NewLink builds a link for a configured peer.
-func NewLink(peer config.PCPeer, deviceID string, onClip func(clip.Clip, string), logger *log.Logger) *Link {
+func NewLink(peer config.PCPeer, deviceID, platform string, onClip func(clip.Clip, string, string), logger *log.Logger) *Link {
 	if logger == nil {
 		logger = log.Default()
 	}
 	return &Link{
 		peer:     peer,
 		deviceID: deviceID,
+		platform: platform,
 		onClip:   onClip,
 		log:      logger,
 		out:      make(chan []byte, 32),
@@ -122,12 +126,19 @@ func NewLink(peer config.PCPeer, deviceID string, onClip func(clip.Clip, string)
 // Connected reports whether the link is currently up.
 func (l *Link) Connected() bool { return l.connected.Load() }
 
-// Send forwards a clip if the link is up.
-func (l *Link) Send(c clip.Clip) {
+// SendClip forwards a clip, keeping the originating id and origin so a mesh
+// of desktops applies and relays every clip exactly once.
+func (l *Link) SendClip(id, origin string, c clip.Clip) {
 	if !l.connected.Load() {
 		return
 	}
-	b, err := proto.Encode(proto.NewClipMessage(c, l.deviceID, proto.NewID()))
+	if id == "" {
+		id = proto.NewID()
+	}
+	if origin == "" {
+		origin = l.deviceID
+	}
+	b, err := proto.Encode(proto.NewClipMessage(c, origin, id))
 	if err != nil {
 		return
 	}
@@ -231,7 +242,7 @@ func (l *Link) session(ctx context.Context) error {
 				continue
 			}
 			if l.onClip != nil {
-				l.onClip(c, m.Origin)
+				l.onClip(c, m.Origin, m.ID)
 			}
 		case "ping":
 			l.write(conn, proto.Message{T: "pong"})
@@ -249,6 +260,7 @@ func (l *Link) handshake(conn *tls.Conn) error {
 		T:        "hello",
 		Proto:    proto.Version,
 		DeviceID: l.deviceID,
+		Platform: l.platform,
 		Nonce:    nonce,
 		Proof:    proto.Proof(secret, "hello", l.deviceID, nonce),
 	}); err != nil {
@@ -298,7 +310,8 @@ type Manager struct {
 	cfg      *config.Config
 	deviceID string
 	name     string
-	onClip   func(clip.Clip, string)
+	platform string
+	onClip   func(clip.Clip, string, string)
 	log      *log.Logger
 
 	ctx   context.Context
@@ -307,7 +320,7 @@ type Manager struct {
 }
 
 // NewManager builds a manager.
-func NewManager(cfg *config.Config, deviceID, name string, onClip func(clip.Clip, string), logger *log.Logger) *Manager {
+func NewManager(cfg *config.Config, deviceID, name, platform string, onClip func(clip.Clip, string, string), logger *log.Logger) *Manager {
 	if logger == nil {
 		logger = log.Default()
 	}
@@ -315,6 +328,7 @@ func NewManager(cfg *config.Config, deviceID, name string, onClip func(clip.Clip
 		cfg:      cfg,
 		deviceID: deviceID,
 		name:     name,
+		platform: platform,
 		onClip:   onClip,
 		log:      logger,
 		ctx:      context.Background(),
@@ -332,7 +346,7 @@ func (m *Manager) Start(ctx context.Context) {
 
 // AddByPairing pairs with a remote daemon and starts the link.
 func (m *Manager) AddByPairing(addr, code string) (config.PCPeer, error) {
-	peer, err := Pair(addr, code, m.deviceID, m.name)
+	peer, err := Pair(addr, code, m.deviceID, m.name, m.platform)
 	if err != nil {
 		return config.PCPeer{}, err
 	}
@@ -356,12 +370,12 @@ func (m *Manager) Remove(id string) bool {
 	return m.cfg.RemovePCPeer(id)
 }
 
-// Send forwards a clip to all PC peers.
-func (m *Manager) Send(c clip.Clip) {
+// SendClip forwards a clip to all PC peers.
+func (m *Manager) SendClip(id, origin string, c clip.Clip) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, link := range m.links {
-		link.Send(c)
+		link.SendClip(id, origin, c)
 	}
 }
 
@@ -382,7 +396,7 @@ func (m *Manager) add(peer config.PCPeer) {
 		m.mu.Unlock()
 		return
 	}
-	link := NewLink(peer, m.deviceID, m.onClip, m.log)
+	link := NewLink(peer, m.deviceID, m.platform, m.onClip, m.log)
 	m.links[peer.ID] = link
 	m.mu.Unlock()
 	m.log.Printf("pc peer configurato: %s (%s) %s", peer.Name, peer.ID, peer.Addr)

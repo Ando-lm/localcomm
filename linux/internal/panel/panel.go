@@ -23,8 +23,17 @@ type Actions struct {
 	Pause  func(paused bool) error
 	BTPair func(minutes int) error
 
+	// PC peers (another Localcomm desktop).
+	PeerAdd    func(addr, code string) (any, error)
+	PeerRemove func(id string) error
+	Discover   func() any
+	PairQR     func(code string) ([]byte, error)
+
 	// HasBluetooth hides the Bluetooth button on desktops without BlueZ.
 	HasBluetooth bool
+
+	// Name is this device's display name, used in the Bluetooth hint.
+	Name string
 }
 
 // Server is the loopback HTTP panel.
@@ -84,7 +93,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		if s.actions.HasBluetooth {
 			style = ""
 		}
-		_, _ = w.Write([]byte(strings.Replace(page, "{{BT_STYLE}}", style, 1)))
+		body := strings.Replace(page, "{{BT_STYLE}}", style, 1)
+		body = strings.Replace(body, "{{NAME}}", s.actions.Name, 1)
+		_, _ = w.Write([]byte(body))
 	case "/api/status":
 		s.writeJSON(w, s.actions.Status())
 	case "/api/pair":
@@ -115,6 +126,58 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.writeJSON(w, map[string]bool{"ok": true})
+	case "/api/pc-add":
+		if err := r.ParseForm(); err != nil {
+			s.writeError(w, err)
+			return
+		}
+		if s.actions.PeerAdd == nil {
+			http.Error(w, "PC non supportato", http.StatusNotImplemented)
+			return
+		}
+		peer, err := s.actions.PeerAdd(r.FormValue("addr"), r.FormValue("code"))
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		s.writeJSON(w, peer)
+	case "/api/pc-remove":
+		if err := r.ParseForm(); err != nil {
+			s.writeError(w, err)
+			return
+		}
+		if s.actions.PeerRemove == nil {
+			http.Error(w, "PC non supportato", http.StatusNotImplemented)
+			return
+		}
+		if err := s.actions.PeerRemove(r.FormValue("id")); err != nil {
+			s.writeError(w, err)
+			return
+		}
+		s.writeJSON(w, map[string]bool{"ok": true})
+	case "/api/discover":
+		if s.actions.Discover == nil {
+			s.writeJSON(w, []any{})
+			return
+		}
+		s.writeJSON(w, s.actions.Discover())
+	case "/api/pair-qr":
+		if s.actions.PairQR == nil {
+			http.Error(w, "QR non supportato", http.StatusNotImplemented)
+			return
+		}
+		code := r.URL.Query().Get("code")
+		if code == "" {
+			http.Error(w, "codice mancante", http.StatusBadRequest)
+			return
+		}
+		png, err := s.actions.PairQR(code)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(png)
 	case "/api/bt-pair":
 		if err := s.actions.BTPair(5); err != nil {
 			s.writeError(w, err)
@@ -180,45 +243,65 @@ const page = `<!doctype html>
   .green { background: #43d17a; } .blue { background: #3b82f6; }
   .gray { background: #8a91a3; } .red { background: #ff5c5c; }
   .muted { color: #8a91a3; font-size: 13px; }
+  .upper { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; }
   button { background: #1f232c; color: #f2f4f8; border: 1px solid #2a2f3a;
            border-radius: 12px; padding: 10px 14px; font-size: 14px; cursor: pointer; }
   button.primary { background: #ff7a45; color: #12141a; border: 0; font-weight: 600; }
   button.danger { border-color: #5c2a2a; color: #ff9a9a; }
   button:disabled { opacity: .45; cursor: default; }
+  input { width: 100%; background: #1f232c; color: #f2f4f8; border: 1px solid #2a2f3a;
+          border-radius: 12px; padding: 11px 14px; font-size: 14px; margin-top: 8px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .peer { display: flex; align-items: center; justify-content: space-between;
           padding: 10px 0; border-top: 1px solid #222630; }
   .peer:first-of-type { border-top: 0; }
+  .found { display: flex; align-items: center; justify-content: space-between;
+           padding: 8px 0; border-top: 1px solid #222630; cursor: pointer; }
+  .found:first-of-type { border-top: 0; }
   #out { white-space: pre-wrap; color: #ffd7c2; font-size: 14px; min-height: 20px; }
   code { background: #1f232c; padding: 3px 7px; border-radius: 6px; }
+  #qrWrap { display: none; margin-top: 12px; }
+  #qr { width: 220px; height: 220px; background: #fff; padding: 8px; border-radius: 12px; }
 </style>
 </head>
 <body>
 <main>
   <h1>Localcomm</h1>
-  <div class="sub">Appunti condivisi con il tablet.</div>
+  <div class="sub">Appunti condivisi tra i tuoi dispositivi.</div>
 
   <div class="card">
     <div class="row"><div><span id="dot" class="dot gray"></span><strong id="state">…</strong></div>
       <span class="muted" id="backend"></span></div>
     <div class="muted" id="detail" style="margin-top:8px"></div>
-    <div class="muted" id="last" style="margin-top:4px"></div>
     <div class="actions">
       <button class="primary" onclick="pair()">Accoppia dispositivo</button>
+      <button id="qrBtn" onclick="showQR()" style="display:none">Mostra QR</button>
       <button onclick="togglePause()" id="pauseBtn">Pausa</button>
       <button onclick="btPair()" style="{{BT_STYLE}}">Associa Bluetooth…</button>
       <button onclick="service('restart')">Riavvia servizio</button>
     </div>
     <div id="out" style="margin-top:12px"></div>
+    <div id="qrWrap"><img id="qr" alt="QR di accoppiamento"></div>
   </div>
 
   <div class="card">
-    <div class="muted" style="text-transform:uppercase;letter-spacing:.08em;font-size:11px">Dispositivi</div>
+    <div class="muted upper">Computer sulla rete</div>
+    <div id="found"><div class="muted" style="padding-top:10px">Ricerca in corso…</div></div>
+    <div class="muted upper" style="margin-top:16px">Collega un PC</div>
+    <input id="pcAddr" placeholder="192.168.1.42:45870" autocomplete="off">
+    <input id="pcCode" placeholder="codice mostrato sull'altro PC" autocomplete="off">
+    <div class="actions"><button class="primary" onclick="pcAdd()">Collega</button></div>
+    <div class="muted upper" style="margin-top:16px">PC accoppiati</div>
+    <div id="pcs"></div>
+  </div>
+
+  <div class="card">
+    <div class="muted upper">Dispositivi</div>
     <div id="peers"></div>
   </div>
 
   <div class="card">
-    <div class="muted">Suggerimento: copia su Linux e incolla sul tablet. Dal tablet usa
+    <div class="muted">Suggerimento: copia su un dispositivo e incolla sull'altro. Dal tablet usa
       “Invia appunti” nella notifica. Se il Wi-Fi manca, il fallback Bluetooth deve essere
       associato una volta (pulsante “Associa Bluetooth…” qui sopra e conferma sul tablet).</div>
   </div>
@@ -234,10 +317,13 @@ const api = (path, body) => fetch(path + '?t=' + encodeURIComponent(token), {
   if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
   return data;
 });
+const getJSON = (path) => fetch(path + '?t=' + encodeURIComponent(token)).then(r => r.json());
 const out = (text) => { document.getElementById('out').textContent = text || ''; };
+let lastCode = '';
 
 function stateInfo(s) {
-  const online = (s.peers || []).filter(p => p.online);
+  const peers = (s.peers || []).concat(s.pc_peers || []);
+  const online = peers.filter(p => p.online);
   if (s.paused) return ['gray', 'In pausa'];
   if (online.length === 0) return ['gray', 'Nessun dispositivo collegato'];
   if (online.some(p => p.transport === 'bt')) return ['blue', 'Connesso · Bluetooth'];
@@ -246,7 +332,7 @@ function stateInfo(s) {
 
 async function refresh() {
   try {
-    const s = await fetch('/api/status?t=' + encodeURIComponent(token)).then(r => r.json());
+    const s = await getJSON('/api/status');
     const [color, label] = stateInfo(s);
     document.getElementById('dot').className = 'dot ' + color;
     document.getElementById('state').textContent = label;
@@ -254,60 +340,147 @@ async function refresh() {
     document.getElementById('detail').textContent = 'Computer: ' + (s.name || '—') + ' · ' + (s.device_id || '');
     document.getElementById('pauseBtn').textContent = s.paused ? 'Riprendi' : 'Pausa';
     document.getElementById('pauseBtn').dataset.paused = s.paused ? '1' : '0';
-    const peers = document.getElementById('peers');
-    peers.innerHTML = '';
-    if (!s.peers || s.peers.length === 0) {
-      peers.innerHTML = '<div class="muted" style="padding-top:10px">Nessun dispositivo accoppiato.</div>';
-    } else {
-      for (const p of s.peers) {
-        const transport = p.online ? (p.transport === 'bt' ? ' · Bluetooth' : ' · Wi-Fi') : '';
-        const div = document.createElement('div');
-        div.className = 'peer';
-        div.innerHTML = '<div><strong></strong><div class="muted"></div></div>';
-        div.querySelector('strong').textContent = p.name;
-        div.querySelector('.muted').textContent = (p.online ? 'online' : 'offline') + transport + ' · ' + p.id;
-        const b = document.createElement('button');
-        b.className = 'danger';
-        b.textContent = 'Dimentica';
-        b.onclick = () => forget(p.id, p.name);
-        div.appendChild(b);
-        peers.appendChild(div);
-      }
-    }
+    renderDevices(s.peers || []);
+    renderPCs(s.pc_peers || []);
   } catch (e) {
     document.getElementById('state').textContent = 'Servizio non attivo';
     document.getElementById('dot').className = 'dot red';
   }
 }
 
+function renderDevices(peers) {
+  const box = document.getElementById('peers');
+  box.innerHTML = '';
+  if (peers.length === 0) {
+    box.innerHTML = '<div class="muted" style="padding-top:10px">Nessun dispositivo accoppiato.</div>';
+    return;
+  }
+  for (const p of peers) {
+    const kind = p.platform === 'android' ? 'tablet' : (p.platform || 'dispositivo');
+    const transport = p.online ? (p.transport === 'bt' ? ' · Bluetooth' : ' · Wi-Fi') : '';
+    const div = document.createElement('div');
+    div.className = 'peer';
+    div.innerHTML = '<div><strong></strong><div class="muted"></div></div>';
+    div.querySelector('strong').textContent = p.name;
+    div.querySelector('.muted').textContent = (p.online ? 'online' : 'offline') + transport + ' · ' + kind + ' · ' + p.id;
+    const b = document.createElement('button');
+    b.className = 'danger';
+    b.textContent = 'Dimentica';
+    b.onclick = () => forget(p.id, p.name);
+    div.appendChild(b);
+    box.appendChild(div);
+  }
+}
+
+function renderPCs(pcs) {
+  const box = document.getElementById('pcs');
+  box.innerHTML = '';
+  if (pcs.length === 0) {
+    box.innerHTML = '<div class="muted" style="padding-top:10px">Nessun PC collegato.</div>';
+    return;
+  }
+  for (const p of pcs) {
+    const div = document.createElement('div');
+    div.className = 'peer';
+    div.innerHTML = '<div><strong></strong><div class="muted"></div></div>';
+    div.querySelector('strong').textContent = p.name;
+    div.querySelector('.muted').textContent = (p.online ? 'online' : 'offline') + ' · ' + p.addr + ' · ' + p.id;
+    const b = document.createElement('button');
+    b.className = 'danger';
+    b.textContent = 'Dimentica';
+    b.onclick = () => pcRemove(p.id, p.name);
+    div.appendChild(b);
+    box.appendChild(div);
+  }
+}
+
+async function refreshFound() {
+  try {
+    const hubs = await getJSON('/api/discover');
+    const box = document.getElementById('found');
+    box.innerHTML = '';
+    if (!hubs || hubs.length === 0) {
+      box.innerHTML = '<div class="muted" style="padding-top:10px">Nessun computer trovato. Inserisci l\'indirizzo a mano.</div>';
+      return;
+    }
+    for (const h of hubs) {
+      const div = document.createElement('div');
+      div.className = 'found';
+      div.innerHTML = '<div><strong></strong><div class="muted"></div></div><span class="muted">usa</span>';
+      div.querySelector('strong').textContent = h.name;
+      div.querySelector('.muted').textContent = h.addr + (h.platform ? ' · ' + h.platform : '');
+      div.onclick = () => { document.getElementById('pcAddr').value = h.addr; document.getElementById('pcCode').focus(); };
+      box.appendChild(div);
+    }
+  } catch (e) {
+    /* discovery keeps the previous list */
+  }
+}
+
 async function pair() {
   try {
     const r = await api('/api/pair');
-    out('Codice: ' + r.code + '  (valido fino alle ' + r.until + ')\nSul tablet: Accoppia un computer → inserisci il codice.');
+    lastCode = r.code;
+    out('Codice: ' + r.code + '  (valido fino alle ' + r.until + ')\nSul dispositivo da accoppiare (tablet o altro PC): inserisci il codice, oppure scansiona il QR.');
+    document.getElementById('qrBtn').style.display = '';
+    document.getElementById('qrWrap').style.display = 'none';
   } catch (e) { out('Errore: ' + e.message); }
 }
+
+function showQR() {
+  if (!lastCode) return;
+  const img = document.getElementById('qr');
+  img.src = '/api/pair-qr?t=' + encodeURIComponent(token) + '&code=' + encodeURIComponent(lastCode);
+  document.getElementById('qrWrap').style.display = 'block';
+}
+
+async function pcAdd() {
+  const addr = document.getElementById('pcAddr').value.trim();
+  const code = document.getElementById('pcCode').value.trim();
+  if (!addr || !code) { out('Inserisci indirizzo e codice del PC.'); return; }
+  out('Collegamento a ' + addr + '…');
+  try {
+    const peer = await api('/api/pc-add', 'addr=' + encodeURIComponent(addr) + '&code=' + encodeURIComponent(code));
+    out('PC collegato: ' + (peer.name || addr));
+    document.getElementById('pcCode').value = '';
+    refresh();
+  } catch (e) { out('Errore: ' + e.message); }
+}
+
+async function pcRemove(id, name) {
+  if (!confirm('Scollegare ' + name + '?')) return;
+  try { await api('/api/pc-remove', 'id=' + encodeURIComponent(id)); out('PC rimosso: ' + name); refresh(); }
+  catch (e) { out('Errore: ' + e.message); }
+}
+
 async function forget(id, name) {
   if (!confirm('Dimenticare ' + name + '?')) return;
   try { await api('/api/forget', 'id=' + encodeURIComponent(id)); out('Dispositivo rimosso: ' + name); refresh(); }
   catch (e) { out('Errore: ' + e.message); }
 }
+
 async function togglePause() {
   const paused = document.getElementById('pauseBtn').dataset.paused === '1' ? '0' : '1';
   try { await api('/api/pause', 'paused=' + paused); refresh(); }
   catch (e) { out('Errore: ' + e.message); }
 }
+
 async function btPair() {
   try { await api('/api/bt-pair');
-    out('Bluetooth attivo per 5 minuti.\nSul tablet: Impostazioni → Bluetooth → CachyOS-QB8 (oppure “Associa Bluetooth” nell’app).');
+    out('Bluetooth attivo per 5 minuti.\nSul tablet: Impostazioni → Bluetooth → {{NAME}} (oppure “Associa Bluetooth” nell’app).');
   } catch (e) { out('Errore: ' + e.message); }
 }
+
 async function service(action) {
   try { await api('/api/service', 'action=' + action); out('Servizio: ' + action + ' inviato.'); }
   catch (e) { out('Errore: ' + e.message); }
 }
 
 refresh();
+refreshFound();
 setInterval(refresh, 2000);
+setInterval(refreshFound, 5000);
 </script>
 </body>
-</html>`
+</html>
+`

@@ -69,7 +69,7 @@ jobs:
           go-version-file: linux/go.mod
           cache-dependency-path: linux/go.sum
       - name: Package
-        run: ./linux/scripts/dist-desktop.sh "0.1.2-ci"
+        run: ./linux/scripts/dist-desktop.sh "0.2.0"
       - uses: actions/upload-artifact@v4
         with:
           name: localcomm-desktop-windows-amd64
@@ -85,8 +85,39 @@ jobs:
           go-version-file: linux/go.mod
           cache-dependency-path: linux/go.sum
       - name: Package
-        run: ./linux/scripts/dist-desktop.sh "0.1.2-ci"
+        run: ./linux/scripts/dist-desktop.sh "0.2.0"
       - uses: actions/upload-artifact@v4
         with:
           name: localcomm-desktop-macos-arm64
-          path: dist/localcomm-desktop-*-macos-arm64.zip*
+          path: |
+            dist/localcomm-desktop-*-macos-arm64.zip*
+            dist/localcomm-desktop-*-macos-arm64.dmg*
+
+  desktop-installer-windows:
+    name: Installer (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: linux/go.mod
+          cache-dependency-path: linux/go.sum
+      - name: Build GUI exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/app | Out-Null
+          Push-Location linux
+          $env:CGO_ENABLED = "0"
+          $env:GOOS = "windows"
+          $env:GOARCH = "amd64"
+          go build -trimpath -ldflags "-s -w -H windowsgui" -o ..\dist\app\localcomm-desktop.exe .\cmd\localcomm-desktop
+          Pop-Location
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\localcomm.iss /DMyAppVersion=0.2.0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: localcomm-installer-windows-amd64
+          path: dist/Localcomm-Setup-*.exe

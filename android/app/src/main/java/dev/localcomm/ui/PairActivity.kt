@@ -19,6 +19,7 @@ import dev.localcomm.Profile
 import dev.localcomm.discovery.Discovery
 import dev.localcomm.proto.Client
 import dev.localcomm.service.SyncService
+import org.json.JSONObject
 
 /** Discovery + pairing with a desktop daemon. */
 class PairActivity : Activity() {
@@ -32,9 +33,12 @@ class PairActivity : Activity() {
     private lateinit var codeField: EditText
     private lateinit var statusText: TextView
     private lateinit var pairButton: Button
+    private lateinit var scanButton: Button
 
     private val found = LinkedHashMap<String, Discovery.Host>()
     private var pairing = false
+    private var qrFingerprint: String? = null
+    private var qrAddrs: List<String> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,6 +137,10 @@ class PairActivity : Activity() {
             setPadding(Ui.dp(this@PairActivity, 16), Ui.dp(this@PairActivity, 14), Ui.dp(this@PairActivity, 16), Ui.dp(this@PairActivity, 14))
         }
         manual.addView(addressField)
+        manual.addView(Ui.spacing(this, 14))
+        scanButton = Ui.button(this, "Inquadra QR dal PC", primary = false)
+        scanButton.setOnClickListener { scanQR() }
+        manual.addView(scanButton)
         manual.addView(Ui.spacing(this, 18))
         pairButton = Ui.button(this, "Accoppia", primary = true)
         pairButton.setOnClickListener { pair() }
@@ -185,12 +193,49 @@ class PairActivity : Activity() {
         }
     }
 
+    private fun scanQR() {
+        startActivityForResult(Intent(this, ScanActivity::class.java), REQ_QR)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_QR || resultCode != RESULT_OK) return
+        val raw = data?.getStringExtra(ScanActivity.EXTRA_QR) ?: return
+        applyQR(raw)
+    }
+
+    private fun applyQR(raw: String) {
+        try {
+            val value = JSONObject(raw)
+            val addrs = value.optJSONArray("a")
+            val list = ArrayList<String>()
+            if (addrs != null) {
+                for (i in 0 until addrs.length()) {
+                    val item = addrs.optString(i).trim()
+                    if (item.isNotEmpty()) list.add(item)
+                }
+            }
+            val code = value.optString("c").trim()
+            if (code.isEmpty()) throw IllegalArgumentException("QR senza codice")
+            qrAddrs = list
+            qrFingerprint = value.optString("f").ifBlank { null }
+            addressField.setText(list.firstOrNull().orEmpty())
+            codeField.setText(code)
+            val name = value.optString("n").ifBlank { "il PC" }
+            statusText.text = "QR letto: accoppiamento con $name…"
+            pair()
+        } catch (t: Throwable) {
+            statusText.text = "QR non valido: ${t.message ?: "formato sconosciuto"}"
+        }
+    }
+
     private fun pair() {
         if (pairing) return
-        val address = addressField.text.toString().trim()
         val code = codeField.text.toString().trim()
-        val target = parseAddress(address)
-        if (target == null) {
+        val manual = addressField.text.toString().trim()
+        val candidates = (if (qrAddrs.isNotEmpty()) qrAddrs else listOf(manual))
+            .mapNotNull { parseAddress(it) }
+        if (candidates.isEmpty()) {
             statusText.text = "Indirizzo non valido: usa la forma 192.168.1.42:45870"
             return
         }
@@ -205,19 +250,26 @@ class PairActivity : Activity() {
         statusText.text = "Accoppiamento in corso…"
 
         Thread {
-            try {
-                val client = Client.connect(target.first, target.second, expectedFingerprint = null)
-                client.setReadTimeout(12_000)
-                val result = client.pair(code, config.deviceId, config.deviceName)
-                client.close()
-                runOnUiThread { onPaired(target.first, target.second, result) }
-            } catch (t: Throwable) {
-                runOnUiThread {
-                    pairing = false
-                    setEnabled(true)
-                    discovery.start()
-                    statusText.text = "Errore: ${t.message ?: t.javaClass.simpleName}"
+            var lastError: Throwable? = null
+            for ((host, port) in candidates) {
+                try {
+                    val client = Client.connect(host, port, expectedFingerprint = qrFingerprint)
+                    client.setReadTimeout(12_000)
+                    val result = client.pair(code, config.deviceId, config.deviceName)
+                    client.close()
+                    runOnUiThread { onPaired(host, port, result) }
+                    return@Thread
+                } catch (t: Throwable) {
+                    lastError = t
                 }
+            }
+            runOnUiThread {
+                pairing = false
+                setEnabled(true)
+                discovery.start()
+                qrFingerprint = null
+                qrAddrs = emptyList()
+                statusText.text = "Errore: ${lastError?.message ?: "accoppiamento fallito"}"
             }
         }.start()
     }
@@ -245,16 +297,23 @@ class PairActivity : Activity() {
     private fun setEnabled(enabled: Boolean) {
         pairButton.isEnabled = enabled
         pairButton.alpha = if (enabled) 1f else 0.5f
+        scanButton.isEnabled = enabled
+        scanButton.alpha = if (enabled) 1f else 0.5f
         addressField.isEnabled = enabled
         codeField.isEnabled = enabled
     }
 
     private fun parseAddress(address: String): Pair<String, Int>? {
+        if (address.isBlank()) return null
         val index = address.lastIndexOf(':')
         if (index <= 0) return null
         val host = address.substring(0, index).trim().removeSurrounding("[", "]")
         val port = address.substring(index + 1).trim().toIntOrNull() ?: return null
         if (host.isEmpty() || port !in 1..65535) return null
         return host to port
+    }
+
+    private companion object {
+        const val REQ_QR = 42
     }
 }

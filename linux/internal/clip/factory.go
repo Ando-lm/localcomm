@@ -8,7 +8,7 @@ import (
 
 // Config selects how the clipboard is accessed.
 type Config struct {
-	// Backend is one of "auto", "wayland", "x11", "klipper".
+	// Backend is one of "auto", "wayland", "x11", "klipper" or "none".
 	Backend    string
 	PollEvery  time.Duration
 	SyncImages bool
@@ -24,6 +24,10 @@ type Result struct {
 
 // New builds a clipboard provider according to cfg.
 func New(cfg Config) (Result, error) {
+	if cfg.Backend == "none" {
+		return Result{Provider: nullProvider{}, Backend: "none", Reason: "clipboard disabled"}, nil
+	}
+
 	detected, err := Detect()
 	if err != nil {
 		return Result{}, err

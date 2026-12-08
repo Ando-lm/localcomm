@@ -8,7 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${1:-0.1.0}"
+VERSION="${1:-0.2.0}"
 DIST="$ROOT/dist"
 mkdir -p "$DIST"
 cd "$ROOT/linux"
@@ -105,6 +105,18 @@ if [ "$(uname -s)" = "Darwin" ]; then
 PLIST
     pack "$DIST/localcomm-desktop-$VERSION-macos-arm64.zip" "Localcomm.app"
     sha "$DIST/localcomm-desktop-$VERSION-macos-arm64.zip"
+
+    # DMG with the usual drag-to-Applications layout.
+    STAGE="$DIST/dmg"
+    rm -rf "$STAGE"; mkdir -p "$STAGE"
+    cp -R "$APP" "$STAGE/"
+    ln -s /Applications "$STAGE/Applications"
+    rm -f "$DIST/localcomm-desktop-$VERSION-macos-arm64.dmg"
+    hdiutil create -volname "Localcomm" -srcfolder "$STAGE" -ov -format UDZO \
+        "$DIST/localcomm-desktop-$VERSION-macos-arm64.dmg" >/dev/null
+    rm -rf "$STAGE"
+    sha "$DIST/localcomm-desktop-$VERSION-macos-arm64.dmg"
+    echo "    $DIST/localcomm-desktop-$VERSION-macos-arm64.dmg"
     echo "    $DIST/localcomm-desktop-$VERSION-macos-arm64.zip"
 else
     echo "==> macOS saltato (serve un host macOS per la tray cgo)"

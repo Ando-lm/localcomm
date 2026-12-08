@@ -146,22 +146,29 @@ L'app non usa AndroidX né altre dipendenze: solo la piattaforma Android.
 L'app desktop è un **hub completo**: contiene demone, pannello e icona di
 notifica, quindi può accoppiarsi direttamente con tablet e altri PC.
 
-- **Windows**: scarica `localcomm-desktop-<versione>-windows-amd64.zip`,
-  estrai ed esegui `localcomm-desktop.exe`. Se SmartScreen avvisa, scegli
-  *Ulteriori informazioni → Esegui comunque*; al primo avvio consenti
+- **Windows**: `Localcomm-Setup-<versione>-windows-amd64.exe` (installazione
+  per-utente, senza prompt di amministratore) oppure lo zip
+  `localcomm-desktop-<versione>-windows-amd64.zip`. Se SmartScreen avvisa,
+  scegli *Ulteriori informazioni → Esegui comunque*; al primo avvio consenti
   l'accesso alla rete privata nel firewall.
-- **macOS**: scarica `localcomm-desktop-<versione>-macos-arm64.zip` e apri
-  `Localcomm.app`. L'icona compare nella barra dei menu (`LSUIElement`, niente
-  icona nel Dock). Al primo avvio macOS può chiedere di consentire le
-  connessioni in ingresso: accetta.
+- **macOS**: `localcomm-desktop-<versione>-macos-arm64.dmg` (trascina
+  `Localcomm` in *Applicazioni*) oppure lo zip. L'icona compare nella barra dei
+  menu (`LSUIElement`, niente icona nel Dock). Al primo avvio macOS può chiedere
+  di consentire le connessioni in ingresso: accetta.
 
 Menu dell'icona: **Stato**, **Accoppia dispositivo…** (apre il pannello),
 **Apri pannello**, **Metti in pausa**, **Avvio automatico**, **Esci**. Il colore
 dell'icona segue lo stato (grigio = nessun dispositivo, verde = connesso).
 
-Per accoppiare un altro PC: dal pannello dell'altro PC prendi il codice e usa
-`localcommd peer-add <ip:45870> <codice>`, oppure accoppia direttamente tablet
-e PC desktop dal pannello.
+Nel pannello:
+
+- **Accoppia dispositivo** genera il codice; **Mostra QR** mostra il QR code con
+  indirizzi, fingerprint, codice e MAC Bluetooth del PC;
+- la card **Computer sulla rete** elenca gli hub scoperti via mDNS: clicca per
+  precompilare l'indirizzo, poi inserisci il codice dell'altro PC e premi
+  **Collega**;
+- **PC accoppiati** mostra i link PC↔PC con lo stato online e **Dimentica**;
+- **Dispositivi** mostra tablet e PC collegati a questo hub.
 
 Dati: `%AppData%\localcomm` su Windows, `~/Library/Application Support/localcomm`
 su macOS. Log: `desktop.log` nella stessa cartella.
@@ -169,18 +176,20 @@ su macOS. Log: `desktop.log` nella stessa cartella.
 Per costruire i pacchetti:
 
 ```bash
-./linux/scripts/dist-desktop.sh 0.1.2
+./linux/scripts/dist-desktop.sh 0.2.0
 ```
 
-Windows viene cross-compilato ovunque; il bundle macOS richiede un host macOS
-(la tray usa cgo). La CI produce entrambi gli zip.
+Windows viene cross-compilato ovunque; il bundle macOS e il DMG richiedono un
+host macOS (la tray usa cgo). L'installer Windows si compila con Inno Setup
+(`packaging/localcomm.iss`). La CI produce zip, DMG e installer.
 
 ## Uso
 
 1. Avvia il demone: `localcommd run` (o `systemctl --user start localcomm`).
 2. Genera un codice: `localcommd pair`.
 3. Sul tablet apri **Localcomm** → **Accoppia un computer** → scegli il PC →
-   inserisci il codice.
+   inserisci il codice, oppure tocca **Inquadra QR dal PC** e inquadra il QR
+   mostrato nel pannello.
 4. Copia su Linux: il testo è già pronto da incollare sul tablet.
 5. Dal tablet: copia quello che ti serve, tira giù la notifica e tocca
    **Invia appunti**. In alternativa seleziona il testo → **Invia a Linux**,
@@ -201,6 +210,7 @@ Puoi accoppiare più PC (casa, ufficio, notebook) senza perdere i precedenti:
 - **Usa** sposta subito la sincronizzazione su quel PC;
 - **Dimentica** rimuove solo quel profilo;
 - **Bluetooth** associa il tablet a quel PC (una volta);
+- **Inquadra QR** accoppia in un colpo solo indirizzo e codice;
 - l'app prova prima il **preferito**, poi gli altri (LAN e poi Bluetooth);
 - se il preferito torna raggiungibile mentre sei su un altro PC, l'app **resta**
   su quello attivo e mostra una **notifica “Passa”** per spostarti quando vuoi.
@@ -210,16 +220,33 @@ ricevere i clip. Il failover scatta se quel PC sparisce.
 
 ## PC ↔ PC
 
-Due PC possono condividere gli appunti tra loro (e con il tablet connesso a uno
-dei due):
+Ogni coppia di PC condivide gli appunti in modo **bidirezionale**. Si possono
+collegare dal pannello (Windows, macOS, Linux):
 
-1. sul PC di destinazione: `localcommd pair` (codice);
-2. sull'altro PC: `localcommd peer-add <ip:porta> <codice>`;
-3. `localcommd status` mostra la sezione **PC** con lo stato del link.
+1. sul PC che deve accettare: pannello → **Accoppia dispositivo** → codice;
+2. sull'altro PC: pannello → card **Computer sulla rete** → scegli il PC (o
+   inserisci l'indirizzo) → incolla il codice → **Collega**.
 
-Il link è **bidirezionale**: chi si connette invia i propri clip e applica quelli
-dell'altro; i clip vengono inoltrati anche ai client Android collegati. Per
-rimuovere: `localcommd peer-remove <id>`.
+Il codice non è legato al tablet: è un codice usa-e-getta che vale per qualsiasi
+dispositivo, tablet o PC.
+
+### Mesh: tutti i PC si parlano
+
+Accoppiando **ogni coppia** (con 3 PC: 3 accoppiamenti) si forma una mesh
+completa: ogni PC apre un link diretto con tutti gli altri all'avvio.
+
+- Se un PC è spento, gli altri **continuano a scambiarsi i clip** tra loro.
+- Se un link diretto cade ma i due PC sono accesi, il clip passa **via relay**
+  da un terzo PC.
+- Ogni clip ha un ID stabile e un `origin`: i nodi applicano e inoltrano ogni
+  clip **una sola volta**, quindi niente duplicati e niente loop anche con più
+  percorsi.
+- Il tablet resta un client: per funzionare senza un PC specifico deve avere il
+  profilo di ogni PC a cui vuole collegarsi (l'app prova il preferito, poi gli
+  altri).
+
+Da terminale (Linux) restano disponibili `localcommd peer-add <ip:porta> <codice>`,
+`peer-remove <id>` e la sezione **PC** in `localcommd status`.
 
 I profili PC hanno già i campi riservati per un futuro servizio di presenza
 (`account_id`, `device_key`, `endpoints`, `relay_url`).
