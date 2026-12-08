@@ -46,7 +46,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Ui.BG
         setContentView(buildRoot())
         requestRuntimePermissions()
-        runCatching { SyncService.start(this) }
+        if (config.paired) runCatching { SyncService.start(this) }
         refresh()
     }
 
