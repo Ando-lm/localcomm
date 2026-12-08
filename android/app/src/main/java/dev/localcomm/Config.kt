@@ -33,6 +33,10 @@ class Config(context: Context) {
         get() = prefs.getBoolean(KEY_PAUSED, false)
         set(value) = prefs.edit().putBoolean(KEY_PAUSED, value).apply()
 
+    var launcherIcon: Boolean
+        get() = prefs.getBoolean(KEY_LAUNCHER_ICON, true)
+        set(value) = prefs.edit().putBoolean(KEY_LAUNCHER_ICON, value).apply()
+
     var deviceId: String
         get() {
             val existing = prefs.getString(KEY_DEVICE_ID, "").orEmpty()
@@ -68,6 +72,7 @@ class Config(context: Context) {
         const val KEY_SERVER_FP = "server_fp"
         const val KEY_SECRET = "secret"
         const val KEY_PAUSED = "paused"
+        const val KEY_LAUNCHER_ICON = "launcher_icon"
         const val KEY_DEVICE_ID = "device_id"
         const val KEY_DEVICE_NAME = "device_name"
     }

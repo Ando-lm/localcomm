@@ -14,6 +14,9 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import dev.localcomm.Config
+import dev.localcomm.process.ClipboardSendActivity
+import dev.localcomm.service.LauncherIcon
+import dev.localcomm.service.StatusAssets
 import dev.localcomm.service.SyncService
 import dev.localcomm.service.SyncState
 
@@ -107,6 +110,13 @@ class MainActivity : Activity() {
         actions.addView(reconnect, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(actions)
 
+        root.addView(Ui.spacing(this, 10))
+        val sendClipboard = Ui.button(this, "Invia gli appunti a Linux")
+        sendClipboard.setOnClickListener {
+            startActivity(Intent(this, ClipboardSendActivity::class.java))
+        }
+        root.addView(sendClipboard)
+
         root.addView(Ui.spacing(this, 24))
 
         // Sync toggle
@@ -136,6 +146,38 @@ class MainActivity : Activity() {
         syncRow.addView(syncText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         syncRow.addView(syncSwitch)
         sync.addView(syncRow)
+
+        sync.addView(Ui.spacing(this, 16))
+        val iconRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val iconText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        iconText.addView(Ui.label(this, "Icona in base allo stato", 15f, Ui.TEXT, bold = true))
+        iconText.addView(Ui.spacing(this, 4))
+        iconText.addView(Ui.label(this, "Verde Wi-Fi, blu Bluetooth, grigia offline, X rossa errore.", 12f, Ui.MUTED))
+        val iconSwitch = Switch(this).apply {
+            isChecked = config.launcherIcon
+            thumbTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(Ui.ACCENT, Ui.MUTED),
+            )
+            trackTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(android.graphics.Color.parseColor("#4A2A1C"), android.graphics.Color.parseColor("#2A2F3A")),
+            )
+            setOnCheckedChangeListener { _, checked ->
+                config.launcherIcon = checked
+                if (checked) {
+                    LauncherIcon.applyState(this@MainActivity, StatusAssets.visualState())
+                } else {
+                    LauncherIcon.reset(this@MainActivity)
+                }
+            }
+        }
+        iconRow.addView(iconText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        iconRow.addView(iconSwitch)
+        sync.addView(iconRow)
         root.addView(sync)
 
         root.addView(Ui.spacing(this, 16))
@@ -231,6 +273,9 @@ class MainActivity : Activity() {
         forgetButton.isEnabled = config.paired
         forgetButton.alpha = if (config.paired) 1f else 0.4f
         pairButton.text = if (config.paired) "Accoppia un altro computer" else "Accoppia un computer"
+        if (config.launcherIcon) {
+            LauncherIcon.applyState(this, StatusAssets.visualState())
+        }
     }
 
     private fun confirmForget() {

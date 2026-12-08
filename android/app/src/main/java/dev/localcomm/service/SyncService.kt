@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -17,6 +19,7 @@ import android.util.Log
 import dev.localcomm.Config
 import dev.localcomm.R
 import dev.localcomm.clip.ClipboardWriter
+import dev.localcomm.process.ClipboardSendActivity
 import dev.localcomm.proto.Client
 import dev.localcomm.proto.Crypto
 import dev.localcomm.ui.MainActivity
@@ -46,7 +49,14 @@ class SyncService : Service() {
     private val pending = ArrayDeque<JSONObject>()
     private val pendingLock = Any()
 
-    private val stateListener: () -> Unit = { main.post { updateNotification() } }
+    private val stateListener: () -> Unit = {
+        main.post {
+            updateNotification()
+            if (cfg.launcherIcon) {
+                LauncherIcon.applyState(this, StatusAssets.visualState())
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -127,12 +137,12 @@ class SyncService : Service() {
         var backoff = 2_000L
         while (running) {
             if (cfg.paused) {
-                SyncState.set(SyncState.Status.PAUSED)
+                SyncState.set(SyncState.Status.PAUSED, transport = "")
                 sleep(1_000)
                 continue
             }
             if (!cfg.paired) {
-                SyncState.set(SyncState.Status.OFF)
+                SyncState.set(SyncState.Status.OFF, transport = "")
                 sleep(1_000)
                 continue
             }
@@ -151,13 +161,13 @@ class SyncService : Service() {
                 val name = connection.hello(cfg.deviceId, cfg.secret)
                 if (name.isNotEmpty()) cfg.serverName = name
                 client = connection
-                SyncState.set(SyncState.Status.CONNECTED, server = cfg.serverName)
+                SyncState.set(SyncState.Status.CONNECTED, server = cfg.serverName, transport = "lan")
                 backoff = 2_000
                 flushPending(connection)
                 readLoop(connection)
             } catch (t: Throwable) {
                 Log.w(TAG, "connessione: ${t.message}")
-                SyncState.set(SyncState.Status.ERROR, error = t.message ?: t.javaClass.simpleName)
+                SyncState.set(SyncState.Status.ERROR, error = t.message ?: t.javaClass.simpleName, transport = "")
             } finally {
                 client = null
                 runCatching { connection?.close() }
@@ -317,8 +327,17 @@ class SyncService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val send = PendingIntent.getActivity(
+            this,
+            1,
+            Intent(this, ClipboardSendActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val state = StatusAssets.visualState()
+
         val title = when (SyncState.status) {
-            SyncState.Status.CONNECTED -> "Connesso a ${cfg.serverName.ifEmpty { "Linux" }}"
+            SyncState.Status.CONNECTED ->
+                "Connesso a ${cfg.serverName.ifEmpty { "Linux" }}${if (SyncState.transport == "bt") " · Bluetooth" else " · Wi-Fi"}"
             SyncState.Status.CONNECTING -> "Connessione al computer…"
             SyncState.Status.PAUSED -> "Sincronizzazione in pausa"
             SyncState.Status.ERROR -> "Non connesso"
@@ -329,13 +348,22 @@ class SyncService : Service() {
             SyncState.status == SyncState.Status.ERROR && SyncState.lastError.isNotEmpty() -> SyncState.lastError
             else -> "Appunti condivisi con il computer"
         }
+        val action = Notification.Action.Builder(
+            Icon.createWithResource(this, R.drawable.ic_send),
+            "Invia appunti",
+            send,
+        ).build()
+
         return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(StatusAssets.small(state))
+            .setColor(StatusAssets.color(state))
+            .setLargeIcon(BitmapFactory.decodeResource(resources, StatusAssets.large(state)))
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
+            .addAction(action)
             .build()
     }
 

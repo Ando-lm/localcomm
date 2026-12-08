@@ -12,6 +12,9 @@ object SyncState {
     @Volatile var serverName: String = ""
         private set
 
+    @Volatile var transport: String = ""
+        private set
+
     @Volatile var lastClip: String = ""
         private set
 
@@ -24,10 +27,16 @@ object SyncState {
 
     fun removeListener(listener: () -> Unit) = listeners.remove(listener)
 
-    fun set(status: Status, server: String? = null, error: String? = null) {
+    fun set(
+        status: Status,
+        server: String? = null,
+        error: String? = null,
+        transport: String? = null,
+    ) {
         this.status = status
         if (server != null) serverName = server
         if (error != null) lastError = error
+        if (transport != null) this.transport = transport
         notifyAllListeners()
     }
 
@@ -38,6 +47,7 @@ object SyncState {
 
     fun reset() {
         status = Status.OFF
+        transport = ""
         lastClip = ""
         lastError = ""
         notifyAllListeners()
