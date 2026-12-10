@@ -100,8 +100,8 @@ Scarica `localcomm-<versione>-linux-amd64.tar.gz` dalla pagina
 [Releases](https://github.com/Ando-lm/localcomm/releases), poi:
 
 ```bash
-tar xzf localcomm-0.1.1-linux-amd64.tar.gz
-cd localcomm-0.1.1-linux-amd64
+tar xzf localcomm-0.2.2-linux-amd64.tar.gz
+cd localcomm-0.2.2-linux-amd64
 ./install.sh
 ```
 
@@ -118,6 +118,15 @@ makepkg -si
 ```
 
 Installa in `/usr/bin` con i servizi utente in `/usr/lib/systemd/user`.
+Dopo l'installazione abilita le unit:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now localcomm.service localcomm-tray.service
+```
+
+Se hai già compilato in precedenza, pulisci la cache dei sorgenti prima di
+ricompilare: `rm -rf packaging/src packaging/pkg` oppure `makepkg -C`.
 
 Il tray usa **StatusNotifierItem**, lo standard cross-desktop:
 

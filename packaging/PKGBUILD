@@ -1,6 +1,6 @@
 # Maintainer: Ando-lm <https://github.com/Ando-lm>
 pkgname=localcomm
-pkgver=0.1.0
+pkgver=0.2.2
 pkgrel=1
 pkgdesc="Condivisione appunti Linux <-> Android in LAN/Bluetooth, cifrata, senza cloud"
 arch=('x86_64' 'aarch64')
@@ -16,6 +16,11 @@ optdepends=(
 makedepends=('go')
 source=("git+https://github.com/Ando-lm/localcomm.git")
 sha256sums=('SKIP')
+
+pkgver() {
+    cd "$srcdir/localcomm"
+    git describe --tags --always | sed 's/^v//; s/-/./g'
+}
 
 build() {
     cd "$srcdir/localcomm/linux"
@@ -33,10 +38,12 @@ package() {
     install -Dm644 "$srcdir/localcomm/docs/PAIRING.md" "$pkgdir/usr/share/doc/localcomm/PAIRING.md"
     install -Dm644 "$srcdir/localcomm/LICENSE" "$pkgdir/usr/share/licenses/localcomm/LICENSE"
 
-    sed 's#%h/.local/bin/#/usr/bin/#g' \
+    install -d "$pkgdir/usr/lib/systemd/user"
+    sed -e 's#%h/.local/bin/#/usr/bin/#g' \
+        -e 's#file://%h/.local/share/localcomm/#file:///usr/share/doc/localcomm/#g' \
         "$srcdir/localcomm/linux/contrib/localcomm.service" \
         > "$pkgdir/usr/lib/systemd/user/localcomm.service"
-    sed 's#%h/.local/bin/#/usr/bin/#g' \
+    sed -e 's#%h/.local/bin/#/usr/bin/#g' \
         "$srcdir/localcomm/linux/contrib/localcomm-tray.service" \
         > "$pkgdir/usr/lib/systemd/user/localcomm-tray.service"
     chmod 644 "$pkgdir/usr/lib/systemd/user/localcomm.service" "$pkgdir/usr/lib/systemd/user/localcomm-tray.service"

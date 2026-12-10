@@ -22,3 +22,10 @@ android/captures/
 
 # build artifacts
 dist/
+
+# Arch package build artifacts
+packaging/src/
+packaging/localcomm/
+packaging/pkg/
+packaging/*.pkg.tar.zst
+packaging/*.pkg.tar.zst.sig
